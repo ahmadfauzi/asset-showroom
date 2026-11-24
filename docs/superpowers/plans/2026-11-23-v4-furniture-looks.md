@@ -90,17 +90,17 @@ PRD 17.12 milestone 1. Nothing changes on screen. This is the refactor everythin
 **Interfaces:**
 - Produces in `parts.ts`:
   - `type Piece = { id: string; type: string; name: string; group: Group; home: { x: number; z: number; turn: number }; ground: 'any' | 'lawn-path'; lamp: boolean }`
-  - `type PieceType = { type: string; name: string; lamp: boolean; make(): Promise<Group> }`
+  - `type PieceType = { type: string; name: string; lamp: boolean; make(): Promise<Group> }`. `lamp` is true when the piece's group has a mesh with the shared `shade` material, worked out when the piece is built, so the floor lamp, the dining table (pendant), the nightstands, the desk and the path lights count toward `LAMP_POOL`.
   - `roomKit(...).piece(id: string, type: string, name: string, parts: Part[], x = 0, z = 0, rotY = 0, opts?: { ground?: 'any' | 'lawn-path'; models?: ModelSpec[] }): Piece`. `id` is stable and unique in the room (`sofa`, `chair-1`). The parts are built the same way as for `add`. A piece's group holds its meshes, at the group's position `(x, 0, z)` and `rotation.y = rotY`. Meshes keep `userData.slot`. The group has `userData.piece = id`.
   - `opts.models`: Poly Haven models that move with the piece (`{ id, x, y, z, rotY, scale, slot? }`, in the piece's local frame). They load through the same code as `place`, and the piece's `group` takes them when loaded. A model with a `slot` (a rock) keeps its triplanar material.
   - `roomKit(...).fixedGround(parts: Part[], x = 0, z = 0)`: like `add`, and also records the meshes as fixed ground (floor, lawn, deck, step, path slabs).
-  - `finish()` also returns `pieces: Piece[]`, `types: PieceType[]`, `bounds: { x0: number; x1: number; z0: number; z1: number }` (the floor area less 30 cm, set per room), `ground: Object3D[]` (the fixed ground meshes) and `lampPositions(): Vector3[]`, the world centre of every shade mesh in the room's current pieces and fixed shell.
+  - `finish()` also returns `pieces: Piece[]`, `types: PieceType[]`, `bounds: { x0: number; x1: number; z0: number; z1: number }` (the fixed floor box itself, set per room, checked with 1 cm to spare), `ground: Object3D[]` (the fixed ground meshes) and `lampPositions(): Vector3[]`, the world centre of every shade mesh in the room's current pieces and fixed shell.
   - `types` has one entry per distinct piece type; `make()` builds a fresh copy of a piece's group.
 - `BuiltRoom` in `index.ts` gains the same four fields. `lamps` stays as a getter that calls `lampPositions()`, so `daylight.ts` keeps working.
 - `daylight.setLamps(positions: Vector3[]): void`: sets the lamp light positions and counts. Throws the existing `LAMP_POOL` error if there are more.
 - UVs: `add` bakes the rotation and position into the geometry, then `metreUVs(geometry)`. `piece` does the same, then moves the geometry back by `(-x, 0, -z)` and rotates it by `-rotY`, keeping the UVs it just made. That keeps every texture exactly where it is today (Review Focus 1).
 - Living room pieces (PRD 17.3): `sofa` (with its two scatter cushions), `armchair`, `coffee-table` (with `potted_plant_04` in `models`), `rug`, `pouf`, `sideboard`, `floor-lamp`, `dining-table` (with the pendant), `chair-1` to `chair-4`. The slat wall and shell stay in `add`. Floor boxes use `fixedGround`.
-- `bounds` for the Living room: x from -3.2 to 3.2, z from -2.2 to 2.2.
+- `bounds` for the Living room: x from -3.5 to 3.5, z from -2.5 to 2.5 (the floor box). The built sideboard (x -3.25) and far dining chairs (z 2.25) are inside it.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -152,14 +152,14 @@ git commit -m "Build the Living room furniture as pieces with their own place an
 
 **Interfaces:**
 - Consumes: Task 1.
-- Bedroom pieces: `bed` (bed, bedding, throw), `nightstand-1` and `nightstand-2` (each with its lamp), `rug`, `dresser`, `desk` (with the desk lamp), `desk-chair`. Bounds x -2.7 to 2.7, z -2.2 to 2.2.
-- Bathroom pieces: `bathtub`, `toilet`, `vanity` (cabinet, doors, countertop, basin). The shower, towel rail, towels, wall lamp and mirror stay in `add` and `place`. Bounds x -1.7 to 1.7, z -1.45 to 1.45.
-- Garden pieces: `table-set` (the Poly Haven set in `models`, plus the two seat pads), `rock-1` and `rock-2` (`rock_07` and `rock_09` with `slot: 'rocks'`, `ground: 'any'`), `shrub-1` (`shrub_02`), `planter` (`planter_box_01` with `shrub_03` in `models`), `path-light-1` to `path-light-4` (`ground: 'lawn-path'`, `lamp: true`). Lawn, deck, the step and path slabs use `fixedGround`. Bounds x -5.7 to 5.7, z -3.7 to 3.7.
+- Bedroom pieces: `bed` (bed, bedding, throw), `nightstand-1` and `nightstand-2` (each with its lamp), `rug`, `dresser`, `desk` (with the desk lamp), `desk-chair`. Bounds x -3 to 3, z -2.5 to 2.5.
+- Bathroom pieces: `bathtub`, `toilet`, `vanity` (cabinet, doors, countertop, basin). The shower, towel rail, towels, wall lamp and mirror stay in `add` and `place`. Bounds x -2 to 2, z -1.75 to 1.75.
+- Garden pieces: `table-set` (the Poly Haven set in `models`, plus the two seat pads), `rock-1` and `rock-2` (`rock_07` and `rock_09` with `slot: 'rocks'`, `ground: 'any'`), `shrub-1` (`shrub_02`), `planter` (`planter_box_01` with `shrub_03` in `models`), `path-light-1` to `path-light-4` (`ground: 'lawn-path'`, `lamp: true`). Lawn, deck, the step and path slabs use `fixedGround`. Bounds x -6 to 6, z -4 to 4 (the lawn).
 - A rock keeps its built `rotY` (0.6 and 2.1) as the piece's `home.turn`. Piece groups for rocks hold meshes with `userData.slot = 'rocks'`, so `slotAt` and the outline still find them.
 
 - [ ] **Step 1: Write the failing test**
 
-Extend the test from Task 1: for each room, the expected piece ids and counts (Bedroom 7, Bathroom 3, Garden 9), the wall-mounted Bathroom items have no `userData.piece`, `lampPositions()` has 3 (Bedroom: two nightstand lamps and the desk lamp), 1 (Bathroom: the fixed wall lamp) and 4 (Garden: the path lights) entries, and no room has more lamps than 4.
+Extend the test from Task 1. Add: every piece's built place `(home.x, home.z)` is inside its room's `bounds`, and a downward ray from there hits `built.ground` (so no piece is built where the ground check would refuse it). For each room, the expected piece ids and counts (Bedroom 7, Bathroom 3, Garden 9), the wall-mounted Bathroom items have no `userData.piece`, `lampPositions()` has 3 (Bedroom: two nightstand lamps and the desk lamp), 1 (Bathroom: the fixed wall lamp) and 4 (Garden: the path lights) entries, and no room has more lamps than 4.
 
 - [ ] **Step 2: Run it and check it fails**
 
@@ -273,7 +273,7 @@ git commit -m "Put moved, removed and added furniture in the share link"
 - Produces in `edit.ts` (lazy):
   - `createFurniture({ camera, canvas, controls, getSession, onCommit, onSelect, toast }) => { hit(event: PointerEvent): Piece | null; select(id: string | null): void; startDrag(piece, event): void; turn(by: 15 | -15): void; move(dx: number, dz: number): void; remove(): void; apply(session, state: FurnitureState): void; selected(): string | null }`
   - Pieces and models share one selection: a `Selection = { kind: 'model'; index: number } | { kind: 'piece'; id: string } | null` in `main.ts`. `select` on either clears the other (PRD 17.3). The bar, the outline and the key handler read this one selection, and `placement.ts` and `edit.ts` supply `turn`, `move` and `remove` for their own kind.
-  - `groundAt(session, x, z, piece): number | null` in `state.ts`: the height of the fixed ground under `(x, z)`, by a downward ray against `built.ground` only, or `null` if there is none or the piece is a `lawn-path` piece and the hit is not lawn or path. A drag, a move key and a restore all use it, so a piece never stands on furniture.
+  - `groundAt(session, x, z, piece): number | null` in `edit.ts` (so `state.ts` stays free of three.js): the height of the fixed ground under `(x, z)`, by a downward ray against `built.ground` only, or `null` if there is none or the piece is a `lawn-path` piece and the hit is not lawn or path. A drag, a move key and a restore all use it, so a piece never stands on furniture.
   - A drag: `pointerdown` on a piece mesh (found through `userData.piece` on the mesh or its parents) sets `controls.enabled = false`. Each `pointermove` casts a ray from the camera through the pointer onto `built.ground`, checks `bounds`, and moves the piece group to that `(x, z)` with `y` from `groundAt`. A miss leaves it at its last good spot. `pointerup` enables controls and commits once if the piece moved. A press shorter than 5 px selects it. Only the primary button and the pointer that started the drag count (v3 final-review fixes).
   - Turn: the piece group's `rotation.y` is `home.turn + offset`, offset in 15° steps, stored as `offset` degrees in the state (0 to 345). Arrow keys call `move` in camera-relative steps of 0.1 m, then check `bounds` and `groundAt`. Nothing moves if either fails.
   - Remove: sets the group invisible, takes its lamp out of `lampPositions()` and `daylight.setLamps`, takes its models out of the surface picking, and adds the id to `removed`. For an added copy it deletes the copy.
@@ -282,6 +282,7 @@ git commit -m "Put moved, removed and added furniture in the share link"
 - Slot panel: `hud.setPieces(items: { id: string; name: string }[], selected: string | null)` adds one `.slot.piece` button per present piece, under the models, named by the piece's `name` and a count for repeated names ("Dining chair 1", "Dining chair 2"). Clicking or Enter selects it.
 - Idle fetch: after the first frame, `requestIdleCallback(() => import('./furniture/edit'))` (a `setTimeout` of 2 s where it is missing) so the first press doesn't wait. `pointerdown` on a piece before it is ready waits for the import and then starts the drag.
 - `RoomSession` gains `furniture: FurnitureState`. `snapshot()` writes it. `restore()` applies it through `edit.apply`, which sets each piece's place and turn from the state, hides removed ones, removes copies that aren't in the state and makes copies that are.
+- `edit.ts` is lazy, but a link or an undo step can need `apply` at once. So `createSession` and `restore()` fetch `edit.ts` with `import()` whenever the state they apply, or the room's current furniture, is not empty, and `createSession` pushes that promise into `session.loads` so the loader waits for it, as v3 did for uploads. A link with no furniture keys never loads it.
 - Build test: `tests/build.spec.ts` gets `ENTRY_BYTES_V3 = 916121` (with commit `0806b90` in a comment) and the limit `ENTRY_BYTES_V3 + 30 * 1024`. Keep the V2 constant in a comment. It also checks that `src/furniture/` code is not in the entry chunk (search for the name of a function that only `edit.ts` has).
 
 - [ ] **Step 1: Write the failing app tests in `tests/furniture.spec.ts`**
@@ -299,7 +300,7 @@ Copy the `open` and `hash` helpers from `tests/uploads.spec.ts`. Add a fixture-m
 - `pieces are listed in the slot panel and can be picked with the keyboard`: expect `.slot.piece` buttons including "Dining chair 1" and "Dining chair 2", focus one with Tab, press Enter, expect the bar visible, and `E` to change only that piece.
 - `selecting a piece clears the selected model and the other way round`.
 - `arrow keys on the time slider don't move a selected piece`, and `Esc deselects`.
-- `a link with f, fr and fa restores the room after a reload`, and `a v3 link opens as before`.
+- `a link with f, fr and fa restores the room after a reload, before the loader finishes`, `undo after a reload still restores a piece`, and `a v3 link opens as before and does not fetch the editing code` (check the network log).
 - `on a narrow screen a tapped piece shows the bar` at 375 × 812 with `hasTouch: true`: the bar is inside the viewport and does not overlap `#tray`.
 
 - [ ] **Step 2: Run them and check they fail**
@@ -342,7 +343,7 @@ git commit -m "Select, move, turn and remove built-in furniture"
   - `add(type, at: Vector3 | null)` in `edit.ts`: makes the piece with `types.make()`, puts it at `at` (the drop point or the middle of the view) if that is fixed ground and inside `bounds`, otherwise at `floorCentre`. Adds it to `added`, selects it, commits once. At 10 added: `MESSAGES_FURNITURE.cap`, nothing added. A lamp type when the room already has 4 lamps (counting placed lamps, added lamps and the fixed shell's): `MESSAGES_FURNITURE.lamps`, nothing added.
   - A built piece that was removed is not in the tab as a separate swatch. Clicking its type's swatch while a built piece of that type is removed puts that piece back at its built place and turn, and does not count toward 10. Adding when none are removed adds a copy.
   - `reset(session)`: sets `moved = {}`, `removed = []`, `added = []`, applies them, drops models (below) and commits once.
-  - Models on pieces: after every change that moves or removes a piece, or on reset, every placed model's `y` is set from `groundAt` against the fixed ground at its `x` and `z` (a model that was on the ground does not change). This happens inside the same `commit`, so one undo step covers both (Review Focus 5).
+  - Models on pieces: before a change that moves or removes a piece, or before a reset, cast a ray down from each placed model's position and note which piece (if any) it hits first. After the change, only the models that stood on a piece that changed get `y` from `groundAt` at their `x` and `z`. A model on the ground, or on a piece that did not change, stays put. This happens inside the same `commit`, so one undo step covers both (Review Focus 5).
   - The canvas `dragover` handler calls `preventDefault` for `FURNITURE_DRAG_TYPE` too.
 
 - [ ] **Step 1: Write the failing app tests**
@@ -355,6 +356,7 @@ git commit -m "Select, move, turn and remove built-in furniture"
 - `a removed built piece comes back from its swatch without counting`: remove the pouf, click "Pouf", expect no `fr=pouf`, no `fa=pouf`, and the pouf at its built place.
 - `Put furniture back is one undo step`: move two pieces, remove one, add one, click the button, expect the link to have no `f`, `fr` or `fa`, then one undo and expect them all back.
 - `a model on a table drops when the table moves, is removed, or is put back` (Review Focus 5): upload `model-glb.zip` (the v3 fixture), place it on the coffee table by dragging it there, then drag the coffee table away. Expect the model's `y` back to 0 in the same undo step as the table's `f=`. Undo once and expect both back.
+- `a model on a piece that did not move stays put`: put a model on the sideboard, move the sofa, and expect the model's `y` unchanged.
 - `added pieces come back after a reload`.
 
 - [ ] **Step 2: Run them and check they fail**
@@ -394,7 +396,7 @@ git commit -m "Add a Furniture tab to add pieces, put removed ones back and rese
   - `make-fixtures.mjs`: writes `mood` for each fixture texture from its known flat colour, so fixture readings are fixed.
   - `TextureInfo` in `manifest.d.ts` gains `mood: { l: number; w: number; s: number }`.
   - Uploads: `UploadMeta` gains `mood?: { l: number; w: number; s: number }`. `processTexture` returns `mood` from the colour map (64 × 64 canvas) and the ORM map's green mean, with category base 0.5. `store.ts` gains `setMood(id, mood): Promise<void>`. `library.ts` finds metas with no `mood` on load and backfills them through `import('./mood')`, one at a time, without blocking: `library.mood(id): { l, w, s }` returns the stored values or `{ l: 0.5, w: 0.5, s: 0.5 }`, and `library.onMood(cb)` calls back after each backfill so the meter can redraw.
-- The 3 new free textures (PRD 17.10): `concrete-wall-stones` (10394), `concrete-worn` (8690), `wood-exterior` (10650). Each needs a name, category, `poliigonUrl` and `sizeCm`. **Ask Ahmad for these before the manifest entry is written** (PRD 17.13). If he has not answered, stop and report. Built with `npm run textures -- free <slug>` for each, committed with their `thumb.webp`. Check the set check is not run for a slug.
+- The 3 new free textures (PRD 17.10): `concrete-wall-stones` (10394), `concrete-worn` (8690), `wood-exterior` (10650). The names, URLs, sizes and proposed categories are in PRD 17.10 (looked up by id on 25 Nov 2026). Two of them are labelled Premium on Poliigon. **Ask Ahmad to confirm the names and categories, and whether Premium textures go in the free set, before the manifest entry is written** (PRD 17.13). If he has not answered, stop and report. Built with `npm run textures -- free <slug>` for each, committed with their `thumb.webp`. Check the set check is not run for a slug.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -584,7 +586,8 @@ git commit -m "Show the mood meter and its sentence in the HUD"
   1. Write the fixture recipes and the fixture test below first, with the targets: Cozy reads cozy, Bright reads bright, Moody reads moody, in every room.
   2. Write the free-set recipes with the 8 textures. Free recipes can only differ in floors, walls, feature walls, vanity, countertop, path, deck, fence and rocks, and time (one fabric).
   3. If a target fails, change the constants in `src/mood.ts` (`GLOW_BASE`, `GLOW_SPAN`, `EPS`), not the recipes, for fixture recipes. For free recipes change the textures chosen. Never loosen the test.
-  4. Write each room's three readings for the free set and for the fixture set into PRD 17.6 as a table, with the date and the commit.
+  4. If no choice of free-set textures makes a free recipe read its own mood, stop and tell Ahmad. The likely cause is the single free fabric. Options: add free fabrics, or accept a weaker target for free recipes. Do not loosen the fixture test.
+  5. Write each room's three readings for the free set and for the fixture set into PRD 17.6 as a table, with the date and the commit.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -595,6 +598,7 @@ git commit -m "Show the mood meter and its sentence in the HUD"
 - `a recipe puts the drawn sky back over an HDRI`: in the Garden with `hdri-hdr.zip` as the sky, click Cozy and expect no `sky=` in the hash and the clock enabled.
 - `a recipe card is selected only while the room matches`: after Cozy, the Cozy card has `aria-pressed="true"`. Change the floor and expect none. Change it back and expect Cozy again.
 - `each fixture recipe reads its own mood` (the tuning test): for each of the 4 rooms and each recipe, apply it, read the meter, and expect the winner to be the recipe's mood and the three values to add up to 100.
+- `free recipes read their own mood`: through the app, import `/src/textures/free.json` and the built rooms' surface areas, and run `read` for each free recipe in each room (the areas do not depend on the set). Expect each to win its own mood. This is the check that stops the task if the free set is too narrow.
 - `at 375 px the recipes are buttons in the tray and nothing overlaps`.
 
 - [ ] **Step 2: Run them and check they fail**

@@ -852,7 +852,7 @@ The rooms are fixed. A rep can change every surface but can't rearrange the room
 
 **Moving and turning.** The same controls as uploaded models (16.8), with one difference in where a piece can go.
 
-- Pressing on a piece and dragging moves it. It follows the fixed ground under the pointer, so it can go from the deck to the lawn. Over a wall, the sky, another piece or off the ground, it stays at its last good spot. Its middle stays inside the room's floor area, less 30 cm.
+- Pressing on a piece and dragging moves it. It follows the fixed ground under the pointer, so it can go from the deck to the lawn. Over a wall, the sky, another piece or off the ground, it stays at its last good spot. Its middle stays on the room's floor (the Garden's lawn), which is the fixed floor box itself, with 1 cm to spare. A piece built against a wall can therefore stay there.
 - A short click selects the piece. It gets the outline and the Turn left, Turn right and Remove bar from 16.8, and it also selects its surface (6.3) when it has one.
 - Keys while a piece is selected: the arrows move it 10 cm, `Q` and `E` turn it 15°, Delete or Backspace removes it, Esc deselects it. The same rules as 16.8 apply, including "never while focus is in an `input` or `textarea`".
 - Selecting a piece clears the selected model, and the other way round.
@@ -862,7 +862,7 @@ The rooms are fixed. A rep can change every surface but can't rearrange the room
 - A piece's height comes from the fixed ground under it. It is not stored.
 - Turn is stored as an offset from the piece's built turn, in 15° steps. The rocks are built at 0.6 and 2.1 rad (34° and 120°), so the first press of `E` turns a rock 15° from where it was built. It does not snap to a 15° grid.
 
-**Uploaded models on a moved piece.** An uploaded model never floats. When a piece moves, is removed, or "Put furniture back" runs, every placed model that stood on it drops to the fixed ground under where it stood. This is part of the same undo step.
+**Uploaded models on a moved piece.** An uploaded model never floats. When a piece moves, is removed, or "Put furniture back" runs, every placed model that stood on that piece drops to the fixed ground under where it stood. A model on the ground, or on a piece that did not change, stays where it is. This is part of the same undo step.
 
 ### 17.4 Furniture tab
 
@@ -977,7 +977,15 @@ Undo compares link strings (`src/history.ts`), so every undo step must be in the
 }
 ```
 
-- The free set gets 3 more textures from the raw downloads already in `assets-src/free/`: `concrete-wall-stones` (Poliigon 10394), `concrete-worn` (8690) and `wood-exterior` (10650). Each needs a name, category, Poliigon page URL and real size from Poliigon. The 8690 page exists under three different titles, so Ahmad confirms its name and URL. The likely categories are stone, wall and wood.
+- The free set gets 3 more textures from the raw downloads already in `assets-src/free/`. Looked up on poliigon.com on 25 Nov 2026 by asset id (the page opens by id whatever the name in the URL):
+
+| Slug | Poliigon id and title | Page | Size | Plan label | Proposed category |
+| --- | --- | --- | --- | --- | --- |
+| `concrete-wall-stones` | 10394, Old Chiseled Concrete Block Wall Texture | `https://www.poliigon.com/texture/old-chiseled-concrete-block-wall-texture/10394` | 250 × 250 cm | Premium | stone |
+| `concrete-worn` | 8690, Smooth Troweled Microcement Texture, Cool Grey | `https://www.poliigon.com/texture/smooth-troweled-microcement-texture-cool-grey/8690` | 250 × 250 cm | Free | wall |
+| `wood-exterior` | 10650, Dirty Wood Panel Wall Texture | `https://www.poliigon.com/texture/dirty-wood-panel-wall-texture/10650` | 250 × 250 cm | Premium | wood |
+
+- Two of the three are labelled Premium on Poliigon, and the free set is meant to hold free assets (decision 13). Ahmad decides whether they go in the free set, wait for the premium set, or are swapped for free textures.
 - `npm run textures -- free` still stops at the set check because `garden/ground` has no default (15.5). The new textures are built one at a time with `npm run textures -- free <slug>`, which skips the set check.
 
 ### 17.11 Testing
@@ -1023,7 +1031,7 @@ Manual: the open device checks from v3 (16.15) and the v4 checks, on the same de
 
 | Question | Owner |
 | --- | --- |
-| Names, categories, Poliigon page URLs and real sizes for `concrete-wall-stones` (10394) and `wood-exterior` (10650), and the name and URL for `concrete-worn` (8690, three page titles) | Ahmad |
+| The 3 new textures in 17.10: are the names and categories right? Two (10394 and 10650) are labelled Premium on Poliigon. Do they go in the free set, wait for the premium set, or get swapped for free ones? | Ahmad |
 | Free grass and snow textures, so the free set has a `garden/ground` default (15.15) | Ahmad |
 | The free set has one fabric, so recipes can't change upholstery. Add one or two more free fabrics? | Ahmad |
 | The device checks still open from v3 (16.15): 10 orchids on the Windows laptop, Edge, Firefox, Safari and one phone. Do them together with the v4 checks in 17.11 | Ahmad |
