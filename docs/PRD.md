@@ -1,6 +1,6 @@
 # Asset Showroom PRD
 
-As of 9 Oct 2026, v2 section added 17 Nov 2026, v3 section added 18 Nov 2026 · Ahmad Fauzi · Status: v3 built
+As of 9 Oct 2026, v2 section added 17 Nov 2026, v3 section added 18 Nov 2026, v4 section added 25 Nov 2026 · Ahmad Fauzi · Status: v3 built, v4 planned
 
 Reference: *Set the Mood (sael.net/interior) Replication Knowledge Base*, 7 Oct 2026. "The reference" below means that site.
 
@@ -91,6 +91,19 @@ Added on 18 Nov 2026 for v3. Section 16 has the detail.
 | 32 | HDRI | Garden only. It replaces the drawn sky and its light, and the clock is greyed out while it shows |
 | 33 | Share link | Holds upload ids. The same browser restores them. Other browsers show the defaults and a toast |
 
+Added on 25 Nov 2026 for v4. Section 17 has the detail.
+
+| # | Topic | Decision |
+| --- | --- | --- |
+| 34 | Furniture editing | Every built piece moves, turns in 15° steps and can be removed, except the room shell and the Bathroom's wall-mounted items. Pieces stand on fixed ground only |
+| 35 | Adding furniture | A Furniture tab in the tray adds copies of the room's own pieces. Up to 10 added copies per room |
+| 36 | Recipes | 3 built-in recipes per room (Cozy, Bright, Moody), written in each set's manifest. A recipe sets textures and time only. Users can't save their own |
+| 37 | Mood meter | Cozy, Bright and Moody as percentages, with one sentence. Lightness, warmth and softness are worked out from each texture's maps, not typed into the manifest |
+| 38 | Cinematic camera | A toolbar button and `C`. Off at load. Cuts between set shots and cycles the time. Never changes textures or furniture, and adds no undo steps |
+| 39 | Share link | Stays `v=2`. New optional keys `f`, `fr` and `fa` hold moved, removed and added pieces |
+| 40 | Start-up budget | Start-up JavaScript may grow by no more than 30 KB over v3 (916,121 bytes). Furniture editing and cinematic mode load on first use |
+| 41 | v2 leftovers | v4 also trims the rock models' unused textures, times each room's first visit against 600 ms, and adds 3 more textures to the free set |
+
 ## 5. Scope by version
 
 | Version | Contents |
@@ -100,7 +113,7 @@ Added on 18 Nov 2026 for v3. Section 16 has the detail.
 | v3 | Uploads: textures, models (placed and moved by drag and drop) and HDRIs, saved in the browser |
 | v4 | Move, turn, add and remove built-in furniture; 3 room recipes (texture and time combinations); mood meter with explanation sentence; cinematic camera |
 
-Sections 6 to 14 specify v1. Section 15 specifies v2. Section 16 specifies v3. v4 gets its own section before work starts.
+Sections 6 to 14 specify v1. Section 15 specifies v2. Section 16 specifies v3. Section 17 specifies v4.
 
 ## 6. v1 functional requirements
 
@@ -387,7 +400,7 @@ Manual: frame rate on one MacBook and one Windows laptop with integrated graphic
 | Does the free library cover every category? | Ahmad |
 | Should the repo move to a Poliigon GitHub org? | Ahmad |
 | Event analytics (which textures prospects apply) for v2, after a privacy check | Ahmad |
-| v4 mood meter needs per-texture lightness, warmth and softness. Compute from the colour map or enter in the manifest? | Decide before v4 |
+| v4 mood meter needs per-texture lightness, warmth and softness. Compute from the colour map or enter in the manifest? | Settled on 25 Nov 2026: computed from the colour and roughness maps (17.6) |
 
 ## 15. v2: Rooms and visual pass
 
@@ -793,3 +806,233 @@ Manual: the four example zips in Chrome, Edge, Safari and Firefox on desktop; on
 | Can phones decode an 8K EXR, or should phones get a lower HDRI limit? Check on one phone in milestone 4. Not checked yet (21 Nov 2026): waiting on Ahmad's check on a phone. | Ahmad |
 | Is 100 × 100 cm the right starting size for uploaded textures? | Ahmad |
 | Do 10 orchids (about 2.6 million triangles) hold 30 fps on the Windows laptop? If not, lower the cap or the triangle limit. Check in milestone 5. Not checked yet (21 Nov 2026): waiting on Ahmad's check on the laptop. | Ahmad |
+
+## 17. v4: Furniture editing, recipes, mood meter and cinematic camera
+
+Settled in the grilling session on 23 to 25 Nov 2026. Where this section differs from sections 6 to 16, this section wins for v4.
+
+### 17.1 Why
+
+The rooms are fixed. A rep can change every surface but can't rearrange the room, and has no quick way to show a finished look. v4 lets people arrange the furniture, jump to a ready-made look, see what mood the room gives, and let the room play on its own.
+
+### 17.2 Goals and non-goals
+
+**Goals**
+
+- A rep can move, turn, add and remove the built-in furniture in every room, with the mouse, touch or keys.
+- One click applies a Cozy, Bright or Moody look to a room.
+- A live meter says how the room reads and which choices cause it.
+- A cinematic mode shows a room without anyone touching it.
+- First load and frame rate stay within sections 10 and 15.12. Start-up JavaScript stays within 17.9.
+
+**Non-goals for v4**
+
+- Saving your own recipes. It needs browser storage (6.8).
+- Collision between pieces, or between pieces and walls.
+- Moving pieces onto other pieces, or between rooms.
+- Moving the room shell: plinth, floor, walls, windows, the Garden's lawn, path, deck, fence and house wall.
+- Resizing pieces.
+- A recipe that changes furniture, or cinematic mode that changes anything you made.
+- Grass and snow textures for the free set (still open, 15.15).
+
+### 17.3 Editing furniture
+
+**Which pieces move.** Every built piece, as one piece each. A piece that sits on another piece moves with it.
+
+| Room | Pieces | Moves with them |
+| --- | --- | --- |
+| Living room | Sofa, armchair, coffee table, rug, pouf, sideboard, floor lamp, dining table, 4 dining chairs | Scatter cushions with the sofa, the plant with the coffee table, the pendant lamp with the dining table |
+| Bedroom | Bed, 2 nightstands, rug, dresser, desk, desk chair | Bedding and throw with the bed, a lamp with each nightstand, the desk lamp with the desk |
+| Bathroom | Bathtub, toilet, vanity | Countertop, basin and doors with the vanity |
+| Garden | Table and chairs set, 2 rocks, 2 shrubs, planter, 4 path lights | Seat pads with the table set, the small shrub with the planter |
+
+- The shower (tray, screen, head), the mirror, the wall lamp, the towel rail and the towels are wall-mounted and stay fixed.
+- A lamp's light moves with its piece. A path light stays on the lawn or the path. Other pieces stand on any fixed ground: floor, lawn, deck, the deck step and the path.
+- A rock keeps its Rocks texture when it moves (triplanar, 15.9).
+
+**Moving and turning.** The same controls as uploaded models (16.8), with one difference in where a piece can go.
+
+- Pressing on a piece and dragging moves it. It follows the fixed ground under the pointer, so it can go from the deck to the lawn. Over a wall, the sky, another piece or off the ground, it stays at its last good spot. Its middle stays on the room's floor (the Garden's lawn), which is the fixed floor box itself, with 1 cm to spare. A piece built against a wall can therefore stay there.
+- A short click selects the piece. It gets the outline and the Turn left, Turn right and Remove bar from 16.8, and it also selects its surface (6.3) when it has one.
+- Keys while a piece is selected: the arrows move it 10 cm, `Q` and `E` turn it 15°, Delete or Backspace removes it, Esc deselects it. The same rules as 16.8 apply, including "never while focus is in an `input` or `textarea`".
+- Selecting a piece clears the selected model, and the other way round.
+- Built pieces are listed in the slot panel, under the surfaces and the placed models, so Tab and Enter can select them. On narrow screens, where that panel hides, you tap the piece.
+- Hovering shows "<piece name> · drag to move".
+- Placing, one drag, each key press, each Turn button press and Remove are each one undo step.
+- A piece's height comes from the fixed ground under it. It is not stored.
+- Turn is stored as an offset from the piece's built turn, in 15° steps. The rocks are built at 0.6 and 2.1 rad (34° and 120°), so the first press of `E` turns a rock 15° from where it was built. It does not snap to a 15° grid.
+
+**Uploaded models on a moved piece.** An uploaded model never floats. When a piece moves, is removed, or "Put furniture back" runs, every placed model that stood on that piece drops to the fixed ground under where it stood. A model on the ground, or on a piece that did not change, stays where it is. This is part of the same undo step.
+
+### 17.4 Furniture tab
+
+- The tray gets a tab, "Furniture", before "Uploads". It lists the room's own piece types, one swatch each, with a thumbnail and a name. It is never dimmed.
+- Clicking or pressing Enter on a swatch adds a copy at the middle of the view, if that is fixed ground, otherwise at the middle of the room's floor (the Garden's lawn). Dragging it onto the room places it at the drop point. The copy is selected.
+- Up to 10 added copies per room. The 11th shows "This room has 10 added pieces. Remove one first." Putting back a built piece you removed does not count. Uploaded models keep their own cap of 10 (16.8).
+- A room can only light as many lamps as `LAMP_POOL` (4 in `daylight.ts`). A lamp or path light added beyond that shows "This room has 4 lamps. Remove one first." and adds nothing.
+- Pieces don't cross rooms. The Furniture tab shows only the room's own types.
+- A "Put furniture back" button sits at the top of the tab. It returns every built piece to its built place and turn, takes out every added copy, and puts back every removed piece, as one undo step. Placed models stay, and drop to the ground (17.3).
+
+### 17.5 Recipes
+
+- Each room has 3 recipes: Cozy, Bright and Moody. A recipe is a set of textures for the room's surfaces and a time. It is written per set, per room, in the manifest (17.10).
+- A "Looks" row in the daylight panel shows the 3 recipes as cards with a 5-stripe bar of their textures, the name and the time as the subtitle (golden hour, midday, after dark). On narrow screens (900 px and below) the cards become 3 buttons in the tray.
+- Clicking a card applies the recipe. It sets every surface the recipe lists and the time, and is one undo step. Surfaces update as their textures arrive, as with a swatch (6.3 and 15.12).
+- A recipe only sets the surfaces it lists. Surfaces it leaves out, such as the Garden's `ground` in the free set, keep their texture. An unlisted surface is not an error.
+- A recipe never touches furniture, placed models or snow. In the Garden, if an HDRI sky is on, a recipe puts the drawn sky back (as "Time of day" does, 16.9), because the recipe sets the time.
+- A card shows as selected while the room matches its recipe: every surface it lists has the recipe's texture, and the time is within 0.01 h of the recipe's. Any change that breaks the match clears it. This needs no new link key.
+- Cozy is at 18:30, Bright at 12:00 and Moody at 21:00 in every room.
+- Recipes use only textures in the set. The free set will have 8 textures (5 now, 3 added in 17.10) and one fabric, so free recipes differ in floors, walls, feature walls and time. The textures are chosen in Task 9, after the mood meter (17.6) is built, so each recipe reads its own mood.
+- The set check (7.3) fails the texture build if a recipe lists a surface the room doesn't have, a slug that isn't in the set, or a texture the surface doesn't accept.
+
+### 17.6 Mood meter
+
+**Where it shows.** Under the toolbar, as three tiles (Cozy, Bright, Moody), each with a percentage and a bar, then one sentence. The percentages add up to 100. Bars animate over 0.6 s (none with `prefers-reduced-motion`). At 900 px and below, the meter shrinks to the winning mood and its percentage. The sentence and the cards hide.
+
+**What it reads.** The meter is a rule of thumb. The help text says so.
+
+Per texture, three values from 0 to 1, worked out from its maps and stored in the manifest as `mood: { l, w, s }` with two decimals:
+
+| Value | Meaning | How it is worked out |
+| --- | --- | --- |
+| `l` lightness | How light it is | Mean of `0.2126 R + 0.7152 G + 0.0722 B` over the colour map, scaled to 64 × 64, sRGB values 0 to 1 |
+| `w` warmth | How warm it is | `clamp(0.5 + (R − B) / 128, 0, 1)` using the mean R and B of the same image, values 0 to 255 |
+| `s` softness | How soft it feels | `0.5 × mean roughness + 0.5 × category base`. Category base: fabric 0.9, wall 0.6, ground 0.6, wood 0.5, stone 0.25. For an upload there is no category, so the base is 0.5 |
+
+- `scripts/build-textures.mjs` works the values out from the raw maps and writes them into the manifest. `scripts/make-fixtures.mjs` does the same for the fixture set.
+- Uploads (16.5) get the values when they are processed, from the stored colour map and the green of the ORM map, and keep them in the store with the rest of the upload's data. Uploads saved before v4 have none. The library works them out from the stored blobs when it first loads them, once per upload, and keeps them. Until then the meter reads them as 0.5, 0.5, 0.5.
+
+**Inputs from the room.**
+
+- Surface weight: the area in square metres of the room's surfaces that are on screen now, from the meshes of each surface, including the pieces. Removing the sofa lowers Upholstery's weight, and adding a copy raises it. Placed models are ignored. Each piece's area is worked out once when it is built.
+- `D` daylight, 0 to 1: `clamp(sin(sun elevation), 0, 1)` from the drawn sky's sun. Under an HDRI it is the stored sun's elevation in the same way, or 0.5 if the sun is below the horizon.
+- `λ` lamps, 0 to 1: the lamp factor `daylight.ts` already uses (lamps come on around sunset). It is 0 under an HDRI, because lamps are off.
+
+**Maths.** For each surface, `a` is its share of the room's area, and the texture on it has `l`, `w`, `s`. `L`, `W` and `S` are the area-weighted means of `l`, `w` and `s`. A surface with no texture yet counts with the values of its placeholder colour.
+
+- Bright = `L × D`
+- Cozy = `W × S × G`, where `G = 0.3 + 0.7 × max(λ, 1 − D)`
+- Moody = `(1 − L) × (1 − D) × (0.3 + 0.7 × λ)`
+- Each score gets `EPS` added (0.02), then the three are scaled to add up to 100 and rounded with the largest-remainder rule, so the total is exactly 100.
+- The weights (`0.3`, `0.7`, `EPS`, the category bases and the warmth divisor 128) are named constants in `src/mood.ts`. They are tuned in Task 9 against the recipe tests (17.11), and the readings are written into this section when measured.
+
+**Sentence.** It names the two surfaces that push the winning mood most, then the light, then the mood. A surface's push is its area share times its term: `l` for Bright, `w × s` for Cozy, `1 − l` for Moody. A surface under 5% of the area is not named, so a room may name only one.
+
+- Form: "<Texture> on the <Surface> and <Texture> on the <Surface>, in <light>. It reads <mood>." For example: "Bouclé, Bubbly Rows on the Upholstery and Ash Wood Board on the Floor, in golden-hour light. It reads cozy, with some bright."
+- Light: before 10:00 "morning light", 10:00 to 16:00 "midday sun", 16:00 to sunset "golden-hour light", after sunset "lamplight", under an HDRI "the sky's light".
+- ", with some <mood>" is added when the runner-up is within 15 points.
+- Texture and surface names are set with `textContent`, never as HTML. An upload's name is its zip name.
+
+**When it updates.** On any change to a surface, the time, the sky, a recipe, a room switch, or furniture. During a preset tween or the slider it updates at most 10 times a second. Snow has no effect on it.
+
+### 17.7 Cinematic camera
+
+- A toolbar button and `C` start it. It is off at load. While it runs, the HUD hides, and a toast says "Press any key to stop."
+- It cuts between 4 to 6 shots per room, about 8 seconds each, one of them from above. The shots are set per room in its builder and stay inside the room's orbit limits (15.3).
+- The time cycles from 06:00 to 22:00 over about 60 seconds, then repeats. Under an HDRI the sky turns once round in the same time instead.
+- Any click, drag, touch or key stops it. The key that stops it does nothing else. It puts back the camera, the time and the HDRI turn you had before.
+- It writes nothing to the share link and nothing to undo. Copy link and Save picture are off while it runs.
+- It changes no textures and no furniture, and applies no recipe.
+- With `prefers-reduced-motion`, it cuts between shots without moving the camera in between, and the time stays where it was.
+- `C` doesn't act while focus is in an `input` or `textarea`.
+
+### 17.8 Share link and undo
+
+Undo compares link strings (`src/history.ts`), so every undo step must be in the link. The link stays `v=2`. The new keys are optional, so every older link still works. The order in the link is: surfaces, `f`, `fr`, `fa`, `m`, `t`, `snow`, `sky`, `sr`.
+
+| Key | Example | Meaning |
+| --- | --- | --- |
+| `f` | `f=sofa,1.20,-0.35,30` | A built piece that moved or turned: its id, x and z in metres (2 decimals), and its turn in degrees from its built turn (a multiple of 15, 0 to 345). One per piece. Left out when the piece is at its built place and turn |
+| `fr` | `fr=pouf` | A built piece that was removed. One per piece |
+| `fa` | `fa=armchair,0.50,1.00,90` | An added copy: its type, x, z and its turn (a multiple of 15, 0 to 345). One per copy, in the order they were added. At most 10 |
+
+- A piece's height is worked out from the fixed ground under its x and z when the link is read.
+- Ids and types not in the room are ignored. An entry is ignored if a value is not a number, is outside ±50 m, is outside the room's floor area, or has a turn that isn't a multiple of 15. An `fa` after the 10th is ignored. A lamp `fa` past `LAMP_POOL` is ignored.
+- Models in `m` that stood on a piece keep the y stored in the link, which was worked out when the link was made.
+- Recipes and cinematic mode add no keys.
+- A room with no furniture changes has the same link as in v3.
+
+### 17.9 Loading and performance
+
+- Start-up JavaScript may grow by no more than 30 KB over v3. It was 916,121 bytes at commit 0806b90 (the entry script and the chunks `index.html` preloads, `VITE_ASSET_SET=fixture npx vite build`). The limit is 946,841 bytes (916,121 plus 30,720). In v3, a lazy chunk that imports three.js added about 12.6 KB to start-up, so check the size after the first lazy chunk.
+- At start: the mood maths and meter, the recipes and the link keys. These are small.
+- On first use, with `import()`: furniture editing (dragging, the bar, keys), the Furniture tab, and cinematic mode. The editing code is also fetched when the browser is idle after the first frame, so the first press on a piece doesn't wait. That fetch is not part of start-up.
+- The 3 new free textures add 3 thumbnails to every room's first load (15.12). Their maps load in the background. The first-load table in 15.12 is measured again in Task 14.
+- Recipe textures are not in first load. Applying a recipe downloads what it needs, with the progress rings from 15.12.
+- Rocks: the two rock models carry 1,181,620 bytes of textures that never show, because the Rocks surface replaces their material (15.9). v4 removes them at build time.
+- The 60 and 30 fps targets apply with 10 added pieces and 10 placed models. GTAO still turns off first under 30 fps.
+
+### 17.10 Manifest changes
+
+- Each texture gets `mood: { l, w, s }` (17.6).
+- Each set gets `recipes`, per room, per recipe:
+
+```json
+"recipes": {
+  "living": {
+    "cozy": { "time": 18.5, "textures": { "floor": "wood-exterior", "walls": "painted-plaster" } },
+    "bright": { "time": 12, "textures": {} },
+    "moody": { "time": 21, "textures": {} }
+  }
+}
+```
+
+- The free set gets 3 more textures from the raw downloads already in `assets-src/free/`. Looked up on poliigon.com on 25 Nov 2026 by asset id (the page opens by id whatever the name in the URL):
+
+| Slug | Poliigon id and title | Page | Size | Plan label | Proposed category |
+| --- | --- | --- | --- | --- | --- |
+| `concrete-wall-stones` | 10394, Old Chiseled Concrete Block Wall Texture | `https://www.poliigon.com/texture/old-chiseled-concrete-block-wall-texture/10394` | 250 × 250 cm | Premium | stone |
+| `concrete-worn` | 8690, Smooth Troweled Microcement Texture, Cool Grey | `https://www.poliigon.com/texture/smooth-troweled-microcement-texture-cool-grey/8690` | 250 × 250 cm | Free | wall |
+| `wood-exterior` | 10650, Dirty Wood Panel Wall Texture | `https://www.poliigon.com/texture/dirty-wood-panel-wall-texture/10650` | 250 × 250 cm | Premium | wood |
+
+- Two of the three are labelled Premium on Poliigon, and the free set is meant to hold free assets (decision 13). Ahmad decides whether they go in the free set, wait for the premium set, or are swapped for free textures.
+- `npm run textures -- free` still stops at the set check because `garden/ground` has no default (15.5). The new textures are built one at a time with `npm run textures -- free <slug>`, which skips the set check.
+
+### 17.11 Testing
+
+Playwright, with the fixture set. Fixture recipes and fixture textures with known colours make the mood readings fixed.
+
+- Every piece in each room can be selected, moved, turned and removed. Each makes one undo step and the link matches.
+- A piece stays at its last good spot over a wall, the sky, another piece and off the ground, with no `NaN` in the link.
+- Pieces that move together do: the plant with the coffee table, the lamp with the nightstand, the seat pads with the table set.
+- A lamp's light moves with it, and a lamp past `LAMP_POOL` is refused.
+- The wall-mounted Bathroom items can't be selected as pieces.
+- A rock keeps its texture and its built turn offset when moved and turned.
+- The 11th added piece is refused. A removed built piece can be put back from the Furniture tab without counting.
+- "Put furniture back" is one undo step.
+- A placed model on a table drops to the ground when the table moves, is removed, or is put back, in the same undo step.
+- A `v=2` link with `f`, `fr` and `fa` restores the room after a reload. Bad entries are ignored. A v3 link opens as before.
+- The slot panel lists the pieces, and Tab and Enter select one. On a 375 px screen a tapped piece shows the bar, not overlapping the tray.
+- Each fixture recipe reads its own mood on the meter: Cozy reads cozy, Bright reads bright, Moody reads moody. The three percentages add up to exactly 100.
+- Mood maths unit tests: a room of known areas and values gives known scores; removing a piece changes the area weights; an upload without mood values reads 0.5 and is filled in after the library loads.
+- A recipe is one undo step, leaves furniture, models and snow alone, puts the drawn sky back over an HDRI, and its card shows as selected only while the room matches.
+- Cinematic mode starts with `C` and the button, hides the HUD, stops on any input without the stopping key acting, puts back camera and time, and leaves the link and undo unchanged.
+- The 375 px layout: the meter shows the winning mood only, the recipe buttons are in the tray, and nothing overlaps the tray.
+- The four room screenshots stay the same after Milestone 1 (no visible change from making pieces), and are updated once at the end, with each new image looked at.
+
+Build:
+
+- The set check for recipes and mood values (7.3).
+- Start-up JavaScript is within 17.9, and `src/furniture/` and `src/cinematic.ts` are not in the entry chunk.
+- The rock models are smaller by the 1,181,620 bytes of textures.
+
+Manual: the open device checks from v3 (16.15) and the v4 checks, on the same devices, in one round: frame rate with 10 added pieces and 10 orchids on the Windows laptop, Edge, Firefox and Safari, and one phone.
+
+### 17.12 Milestones
+
+1. Pieces: rebuild the four rooms so each piece is its own object with its own place, turn, lamp lights and anchors. Nothing changes on screen.
+2. Editing: the link keys, select, move, turn and remove, the slot panel list, the Furniture tab, adding, caps, "Put furniture back", models dropping to the ground.
+3. Mood meter: mood values in the build scripts, the 3 new free textures, uploads and the library, the maths and the sentence, the meter in the HUD.
+4. Recipes: manifest recipes, the set check, applying, cards, selected state, tuned against the meter.
+5. Cinematic camera: shots, runner, toolbar button and key, help.
+6. Finish: the rock trim, first-visit timing, narrow screens, the visual pass with the impeccable skill, performance, tests, docs, device checks.
+
+### 17.13 Open questions
+
+| Question | Owner |
+| --- | --- |
+| The 3 new textures in 17.10: are the names and categories right? Two (10394 and 10650) are labelled Premium on Poliigon. Do they go in the free set, wait for the premium set, or get swapped for free ones? | Ahmad |
+| Free grass and snow textures, so the free set has a `garden/ground` default (15.15) | Ahmad |
+| The free set has one fabric, so recipes can't change upholstery. Add one or two more free fabrics? | Ahmad |
+| The device checks still open from v3 (16.15): 10 orchids on the Windows laptop, Edge, Firefox, Safari and one phone. Do them together with the v4 checks in 17.11 | Ahmad |
+| First visit to each room against the 600 ms switch target (15.6). Not timed yet. Measured in Task 14. If a room is over, Claude brings it to Ahmad before fixing anything | Ahmad |
