@@ -177,6 +177,13 @@ test('a v2 link opens its room and time', async ({ page }) => {
   await expect(page.locator('#card .name')).toHaveText('Velvet Fixture');
 });
 
+test('a link keeps its furniture keys and drops the ones the room does not have', async ({ page }) => {
+  const errors = await open(page, '#v=2&room=bedroom&f=rug,0.50,-0.60,90&f=sofa,0,0,0&fr=dresser&fa=nightstand,1,1,0&fa=nightstand,9,0,0&t=8');
+  expect(await hash(page)).toContain('&f=rug,0.50,-0.60,90&fr=dresser&fa=nightstand,1.00,1.00,0&t=8');
+  expect(await hash(page)).not.toContain('sofa');
+  expect(errors).toEqual([]);
+});
+
 test('each room keeps its own textures, time and undo', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Night' }).click();          // living: t=21

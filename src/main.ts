@@ -27,6 +27,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import manifest from '@manifest';
 import { createDaylight, DEFAULT_TIME } from './daylight';
+import { emptyFurniture, type FurnitureState } from './furniture/state';
 import { commit as record, createHistory, redo as stepForward, undo as stepBack, type History } from './history';
 import { createHud, DRAG_TYPE } from './hud';
 import { createPlacements, fallback, inside, surfaceAt, type Placed } from './placement';
@@ -34,7 +35,7 @@ import { accepts, fits, ROOMS, SLOT_NAMES, type RoomKey, type Slot } from './roo
 import { buildRoom, type BuiltRoom } from './rooms/index';
 import { untextured } from './rooms/parts';
 import { createSnow } from './snow';
-import { fromHash, toHash, type RoomState } from './state';
+import { fromHash, linkRoom, toHash, type RoomState } from './state';
 import { createToolbar } from './toolbar';
 import { createLibrary } from './uploads/library';
 import { createUploadsTab, MODEL_DRAG_TYPE } from './uploads/tab';
@@ -54,6 +55,7 @@ type RoomSession = {
   loads: Promise<unknown>[]; // the default textures and models, which the loader waits for
   placed: Placed[]; // uploaded models, in placing order (PRD 16.8)
   sky: Sky; // the Garden only (PRD 16.9)
+  furniture: FurnitureState; // moved, removed and added pieces (PRD 17.8)
 };
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -282,6 +284,7 @@ if (!gl) {
     snow: session.snow,
     models: session.placed.map((p) => p.placement),
     sky: session.sky,
+    furniture: session.furniture,
   });
   // A saved state without the uploads deleted since (PRD 16.6): their surfaces take the room's default.
   const clean = (saved: RoomState): RoomState => {
@@ -296,18 +299,18 @@ if (!gl) {
       sky: saved.sky && ids.has(saved.sky.id) ? saved.sky : null,
     };
   };
+  // The link of a state of the room that shows. Pieces go in the room's order, so equal rooms give equal links.
+  const hashOf = (state: RoomState) => toHash(active.built.key, state, active.built.pieces);
   const save = () => {
-    const { key } = active.built;
     const { past, committed, future } = active.history;
-    const now = toHash(key, committed);
+    const now = hashOf(committed);
     window.history.replaceState(null, '', now);
     // Undo and redo are on only while a step would change the room (see step).
-    const changes = (state: RoomState) => toHash(key, clean(state)) !== now;
+    const changes = (state: RoomState) => hashOf(clean(state)) !== now;
     toolbar.setHistory(past.some(changes), future.some(changes));
   };
   const commit = () => {
-    const { key } = active.built;
-    if (record(active.history, snapshot(active), (state) => toHash(key, state))) save();
+    if (record(active.history, snapshot(active), hashOf)) save();
   };
   // A slot the state has no texture for goes back to none, as a slot with no default in the set starts.
   const restore = (state: RoomState) => {
@@ -326,6 +329,7 @@ if (!gl) {
     showSky(active);
     active.snow = state.snow;
     showSnow();
+    active.furniture = state.furniture;
     save();
   };
   // The switch shows in the Garden only. The flakes are in the scene only while the Garden shows with snow on.
@@ -375,11 +379,10 @@ if (!gl) {
   // Undo and redo. A step that changes nothing once deleted uploads are taken out is skipped, so each press
   // changes the room (PRD 16.6). The cleaned states replace the saved ones.
   const step = (move: (history: History<RoomState>) => RoomState | undefined) => {
-    const { key } = active.built;
-    const now = toHash(key, active.history.committed);
+    const now = hashOf(active.history.committed);
     for (let saved = move(active.history); saved; saved = move(active.history)) {
       const state = (active.history.committed = clean(saved));
-      if (toHash(key, state) !== now) return restore(state);
+      if (hashOf(state) !== now) return restore(state);
     }
     save();
   };
@@ -805,26 +808,33 @@ if (!gl) {
     if (session === active) hud.setTexture(slot, texture);
   };
 
-  // A room opens with its defaults. The room in the link also takes the link's textures, time and snow
-  // (PRD 6.8, 15.7).
-  const link = fromHash(location.hash, library.ids());
+  // A room opens with its defaults. The room in the link also takes the link's textures, time, snow and furniture
+  // (PRD 6.8, 15.7, 17.8). The furniture is checked against that room's pieces, so the room is built first.
+  const linked = buildRoom(linkRoom(location.hash), ktx2);
+  const link = fromHash(location.hash, library.ids(), {
+    ids: new Set(linked.pieces.map((piece) => piece.id)),
+    types: new Map(linked.types.map((type) => [type.type, type])),
+    bounds: linked.bounds,
+    lamps: linked.lampPositions().length,
+  });
   const sessionFor = (key: RoomKey) => (sessions[key] ??= createSession(key));
   const createSession = (key: RoomKey) => {
     const fromLink = key === link.room;
-    const built = buildRoom(key, ktx2);
+    const built = fromLink ? linked : buildRoom(key, ktx2);
     const time = fromLink ? (link.time ?? DEFAULT_TIME) : DEFAULT_TIME;
     const snow = fromLink && link.snow;
     const session: RoomSession = {
       built,
       latest: {},
       current: {},
-      history: createHistory<RoomState>({ textures: {}, time, snow, models: [], sky: null }), // replaced below, once the picks are in
+      history: createHistory<RoomState>({ textures: {}, time, snow, models: [], sky: null, furniture: emptyFurniture() }), // replaced below, once the picks are in
       time,
       snow,
       // The link's sky, if it is an HDRI in this browser. The loader waits for it (PRD 16.11).
       sky: fromLink && link.sky && library.get(link.sky.id)?.kind === 'hdri' ? link.sky : null,
       loads: [built.models.then((failed) => failed.length && session === active && toolbar.toast("Couldn't load some decor. The room still works."))],
       placed: [],
+      furniture: fromLink ? link.furniture : emptyFurniture(),
     };
     // The link's models, if they are uploaded models in this browser (PRD 16.10).
     if (fromLink) session.loads.push(placements.sync(session, link.models.filter((m) => library.get(m.id)?.kind === 'model')));

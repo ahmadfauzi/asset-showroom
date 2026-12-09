@@ -37,7 +37,7 @@ const nightGlass = new Color('#1a2230');
 
 // Point lights for the lamps, made once. The number of lights stays the same in every room, so switching rooms
 // doesn't recompile the shaders. Unused ones stay at intensity 0. This is the most lamps any room has.
-const LAMP_POOL = 4;
+export const LAMP_POOL = 4;
 const SKY_BACKGROUND = 0.1;
 const SKY_LIGHT = 0.1;
 // Indoors a generated room lights the scene and shows in reflections (PRD 15.8), so the sky fill is lower than

@@ -25,29 +25,29 @@ test('state: v2 round trip, v1 links, bad values', async ({ page }) => {
   const r = await run(page, async () => {
     const s = await import('/src/state.ts');
     return {
-      hash: s.toHash('garden', { textures: { ground: 'grass-fixture', floor: 'oak-fixture' }, time: 18.5, snow: true, models: [], sky: null }),
+      hash: s.toHash('garden', { textures: { ground: 'grass-fixture', floor: 'oak-fixture' }, time: 18.5, snow: true, models: [], sky: null, furniture: { moved: {}, removed: [], added: [] } }),
       v1: s.fromHash('#v=1&floor=concrete-fixture&bedding=linen-fixture&t=18.5'),
       v2: s.fromHash('#v=2&room=bathroom&towels=velvet-fixture&ground=grass-fixture&snow=1&t=9'),
       attic: s.fromHash('#v=2&room=attic&floor=nope&t=30'),
-      snowIndoors: s.toHash('living', { textures: {}, time: 12, snow: true, models: [], sky: null }),
+      snowIndoors: s.toHash('living', { textures: {}, time: 12, snow: true, models: [], sky: null, furniture: { moved: {}, removed: [], added: [] } }),
       gardenSnow: s.fromHash('#v=2&room=garden&snow=1'),
       wrongCategory: s.fromHash('#v=2&room=living&floor=linen-fixture'),
     };
   });
   expect(r.hash).toBe('#v=2&room=garden&ground=grass-fixture&t=18.5&snow=1');
-  expect(r.v1).toEqual({ room: 'living', textures: { floor: 'concrete-fixture' }, time: 18.5, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0 });
-  expect(r.v2).toEqual({ room: 'bathroom', textures: { towels: 'velvet-fixture' }, time: 9, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0 });
-  expect(r.attic).toEqual({ room: 'living', textures: {}, snow: false, missing: 1, models: [], sky: null, uploadsMissing: 0 });
+  expect(r.v1).toEqual({ room: 'living', textures: { floor: 'concrete-fixture' }, time: 18.5, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
+  expect(r.v2).toEqual({ room: 'bathroom', textures: { towels: 'velvet-fixture' }, time: 9, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
+  expect(r.attic).toEqual({ room: 'living', textures: {}, snow: false, missing: 1, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
   expect(r.snowIndoors).toBe('#v=2&room=living&t=12');
-  expect(r.gardenSnow).toEqual({ room: 'garden', textures: {}, snow: true, missing: 0, models: [], sky: null, uploadsMissing: 0 });
-  expect(r.wrongCategory).toEqual({ room: 'living', textures: {}, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0 });
+  expect(r.gardenSnow).toEqual({ room: 'garden', textures: {}, snow: true, missing: 0, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
+  expect(r.wrongCategory).toEqual({ room: 'living', textures: {}, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
 });
 
 test('state: uploads, models and sky in the link', async ({ page }) => {
   const r = await run(page, async () => {
     const s = await import('/src/state.ts');
     const known = new Set(['u-0000000a', 'u-0000000b', 'u-0000000c']);
-    const state = { textures: { ground: 'u-0000000a' }, time: 12, snow: false, models: [{ id: 'u-0000000b', x: 1.2, y: 0.75, z: -0.456, turn: 90 }], sky: { id: 'u-0000000c', turn: 135 } };
+    const state = { textures: { ground: 'u-0000000a' }, time: 12, snow: false, models: [{ id: 'u-0000000b', x: 1.2, y: 0.75, z: -0.456, turn: 90 }], sky: { id: 'u-0000000c', turn: 135 }, furniture: { moved: {}, removed: [], added: [] } };
     const m = (i: number) => `m=u-0000000b,${i},0,0,0`;
     return {
       garden: s.toHash('garden', state),
@@ -63,13 +63,59 @@ test('state: uploads, models and sky in the link', async ({ page }) => {
   });
   expect(r.garden).toBe('#v=2&room=garden&ground=u-0000000a&m=u-0000000b%2C1.20%2C0.75%2C-0.46%2C90&t=12&sky=u-0000000c&sr=135');
   expect(r.living).toBe('#v=2&room=living&floor=u-0000000a&m=u-0000000b%2C1.20%2C0.75%2C-0.46%2C90&t=12');
-  expect(r.back).toMatchObject({ room: 'garden', textures: { ground: 'u-0000000a' }, models: [{ id: 'u-0000000b', x: 1.2, y: 0.75, z: -0.46, turn: 90 }], sky: { id: 'u-0000000c', turn: 135 }, missing: 0, uploadsMissing: 0 });
+  expect(r.back).toMatchObject({ room: 'garden', textures: { ground: 'u-0000000a' }, models: [{ id: 'u-0000000b', x: 1.2, y: 0.75, z: -0.46, turn: 90 }], sky: { id: 'u-0000000c', turn: 135 }, missing: 0, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
   expect(r.stranger).toMatchObject({ textures: {}, models: [], sky: null, missing: 0, uploadsMissing: 3 });
   expect(r.bad.models).toEqual([]);
   expect(r.eleven).toBe(10);
   expect(r.skyIndoors).toBeNull();
   expect(r.sr).toEqual([5, 0, 0, 0, 0, 0].map((turn) => ({ id: 'u-0000000c', turn })));
   expect(r.negZero).toBe('#v=2&room=living&m=u-0000000b%2C0.00%2C0.00%2C0.00%2C0&t=12');
+});
+
+test('state: furniture in the link', async ({ page }) => {
+  const r = await run(page, async () => {
+    const s = await import('/src/state.ts');
+    const f = await import('/src/furniture/state.ts');
+    const pieces = { ids: new Set(['sofa', 'pouf']), types: new Map([['armchair', { lamp: false }], ['floor-lamp', { lamp: true }]]), bounds: { x0: -3.2, x1: 3.2, z0: -2.2, z1: 2.2 } };
+    const base = { textures: {}, time: 12, snow: false, models: [], sky: null };
+    const furniture = { moved: { sofa: { x: 1.2, z: -0.35, turn: 30 } }, removed: ['pouf'], added: [{ type: 'armchair', x: 0.5, z: 1, turn: 90 }] };
+    return {
+      out: s.toHash('living', { ...base, furniture }),
+      none: s.toHash('living', { ...base, furniture: f.emptyFurniture() }),
+      back: s.fromHash('#v=2&room=living&f=sofa,1.20,-0.35,30&fr=pouf&fa=armchair,0.50,1.00,90&t=12', new Set(), pieces).furniture,
+      bad: s.fromHash('#v=2&room=living&f=nope,0,0,0&f=sofa,NaN,0,0&f=sofa,99,0,0&f=sofa,9,0,0&f=sofa,0,0,10&fr=nope&fa=sofa,0,0,0&fa=armchair,0,0,7', new Set(), pieces).furniture,
+      eleven: s.fromHash(`#v=2&room=living&${Array.from({ length: 11 }, () => 'fa=armchair,0,0,0').join('&')}`, new Set(), pieces).furniture.added.length,
+      both: s.fromHash('#v=2&room=living&f=pouf,1,1,15&fr=pouf', new Set(), pieces).furniture,
+      lampCap: s.fromHash(`#v=2&room=living&${Array.from({ length: 4 }, () => 'fa=floor-lamp,0,0,0').join('&')}`, new Set(), { ...pieces, lamps: 2 }).furniture.added.length,
+    };
+  });
+  expect(r.out).toBe('#v=2&room=living&f=sofa%2C1.20%2C-0.35%2C30&fr=pouf&fa=armchair%2C0.50%2C1.00%2C90&t=12');
+  expect(r.none).toBe('#v=2&room=living&t=12');
+  expect(r.back).toEqual({ moved: { sofa: { x: 1.2, z: -0.35, turn: 30 } }, removed: ['pouf'], added: [{ type: 'armchair', x: 0.5, z: 1, turn: 90 }] });
+  expect(r.bad).toEqual({ moved: {}, removed: [], added: [] });
+  expect(r.eleven).toBe(10);
+  expect(r.both).toEqual({ moved: {}, removed: ['pouf'], added: [] });
+  expect(r.lampCap).toBe(2);
+});
+
+// The link writes pieces in the room's order, whatever order they changed in, so undo sees equal states as equal.
+// A piece back at its built place, and a piece on the floor edge, are handled as the room expects.
+test('state: furniture follows the room piece order', async ({ page }) => {
+  const r = await run(page, async () => {
+    const s = await import('/src/state.ts');
+    const base = { textures: {}, time: 12, snow: false, models: [], sky: null };
+    const order = ['sofa', 'pouf', 'sideboard', 'rug', 'lamp'].map((id) => ({ id, home: { x: 0, z: 0 } }));
+    // The rug is back at its built place (-0 included), and the pouf is also removed, so neither has an f.
+    const moved = { rug: { x: 0.001, z: -0.001, turn: 0 }, sideboard: { x: -3, z: 0, turn: 15 }, pouf: { x: 2, z: 1, turn: 0 }, sofa: { x: 0.5, z: -1, turn: 0 } };
+    const furniture = { moved, removed: ['lamp', 'pouf'], added: [] };
+    const pieces = { ids: new Set(['sofa', 'pouf', 'sideboard']), types: new Map(), bounds: { x0: -3.25, x1: 3.5, z0: -2.5, z1: 2.5 } };
+    return {
+      out: s.toHash('living', { ...base, furniture }, order),
+      edge: s.fromHash('#v=2&room=living&fr=pouf&f=pouf,1,1,0&f=sideboard,-3.26,0,0&f=sofa,-3.27,0,0&fr=sofa', new Set(), pieces).furniture,
+    };
+  });
+  expect(r.out).toBe('#v=2&room=living&f=sofa%2C0.50%2C-1.00%2C0&f=sideboard%2C-3.00%2C0.00%2C15&fr=pouf&fr=lamp&t=12');
+  expect(r.edge).toEqual({ moved: { sideboard: { x: -3.26, z: 0, turn: 0 } }, removed: ['sofa', 'pouf'], added: [] });
 });
 
 test('uploads: kind detection on the example zip lists', async ({ page }) => {
