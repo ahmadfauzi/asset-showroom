@@ -181,6 +181,12 @@ test('a link keeps its furniture keys and drops the ones the room does not have'
   const errors = await open(page, '#v=2&room=bedroom&f=rug,0.50,-0.60,90&f=sofa,0,0,0&fr=dresser&fa=nightstand,1,1,0&fa=nightstand,9,0,0&t=8');
   expect(await hash(page)).toContain('&f=rug,0.50,-0.60,90&fr=dresser&fa=nightstand,1.00,1.00,0&t=8');
   expect(await hash(page)).not.toContain('sofa');
+  // The committed undo state holds a copy, so a later change to the room's furniture can't change it.
+  const shared = await page.evaluate(() => {
+    const showroom = (window as any).showroom;
+    return showroom.furniture() === showroom.committed().furniture;
+  });
+  expect(shared).toBe(false);
   expect(errors).toEqual([]);
 });
 

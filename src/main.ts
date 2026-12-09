@@ -284,7 +284,8 @@ if (!gl) {
     snow: session.snow,
     models: session.placed.map((p) => p.placement),
     sky: session.sky,
-    furniture: session.furniture,
+    // A copy, so a later change to the session's furniture can't change a saved state.
+    furniture: structuredClone(session.furniture),
   });
   // A saved state without the uploads deleted since (PRD 16.6): their surfaces take the room's default.
   const clean = (saved: RoomState): RoomState => {
@@ -329,7 +330,7 @@ if (!gl) {
     showSky(active);
     active.snow = state.snow;
     showSnow();
-    active.furniture = state.furniture;
+    active.furniture = structuredClone(state.furniture);
     save();
   };
   // The switch shows in the Garden only. The flakes are in the scene only while the Garden shows with snow on.
@@ -577,6 +578,8 @@ if (!gl) {
         materials: () => active.built.materials,
         placed: () => active.placed.map((p) => p.placement),
         rooms: () => active.built,
+        furniture: () => active.furniture,
+        committed: () => active.history.committed,
       },
     });
   }
@@ -816,6 +819,7 @@ if (!gl) {
     types: new Map(linked.types.map((type) => [type.type, type])),
     bounds: linked.bounds,
     lamps: linked.lampPositions().length,
+    lampIds: new Set(linked.pieces.filter((piece) => piece.lamp).map((piece) => piece.id)),
   });
   const sessionFor = (key: RoomKey) => (sessions[key] ??= createSession(key));
   const createSession = (key: RoomKey) => {
@@ -834,7 +838,7 @@ if (!gl) {
       sky: fromLink && link.sky && library.get(link.sky.id)?.kind === 'hdri' ? link.sky : null,
       loads: [built.models.then((failed) => failed.length && session === active && toolbar.toast("Couldn't load some decor. The room still works."))],
       placed: [],
-      furniture: fromLink ? link.furniture : emptyFurniture(),
+      furniture: fromLink ? structuredClone(link.furniture) : emptyFurniture(),
     };
     // The link's models, if they are uploaded models in this browser (PRD 16.10).
     if (fromLink) session.loads.push(placements.sync(session, link.models.filter((m) => library.get(m.id)?.kind === 'model')));

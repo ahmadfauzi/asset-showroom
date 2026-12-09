@@ -8,8 +8,14 @@ import { LIMITS, type Placement, type Sky } from './uploads/types';
 export type RoomState = { textures: Partial<Record<Slot, string>>; time: number; snow: boolean; models: Placement[]; sky: Sky; furniture: FurnitureState };
 
 // What the link reader needs to know about the room's furniture: its built piece ids in order, the types a copy
-// can be, its floor box, and how many lamps it has (PRD 17.8).
-export type LinkPieces = { ids: ReadonlySet<string>; types: ReadonlyMap<string, { lamp: boolean }>; bounds: Bounds; lamps?: number } | null;
+// can be, its floor box, how many lamps it has, and which built pieces are lamps (PRD 17.8).
+export type LinkPieces = {
+  ids: ReadonlySet<string>;
+  types: ReadonlyMap<string, { lamp: boolean }>;
+  bounds: Bounds;
+  lamps?: number;
+  lampIds?: ReadonlySet<string>;
+} | null;
 
 const UPLOAD_ID = /^u-[0-9a-f]{8}$/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
@@ -114,8 +120,10 @@ export function fromHash(hash: string, uploads: ReadonlySet<string> = new Set(),
     const at = spot(rest, pieces?.bounds);
     if (at && known(id) && !removed.has(id)) link.furniture.moved[id] = at;
   }
-  // The first 10 good fa count. A lamp past the room's free lamp lights is not good.
-  let lamps = LAMP_POOL - (pieces?.lamps ?? 0);
+  // The first 10 good fa count. A lamp past the room's free lamp lights is not good. A removed built lamp frees
+  // its light.
+  const removedLamps = link.furniture.removed.filter((id) => pieces?.lampIds?.has(id)).length;
+  let lamps = LAMP_POOL - ((pieces?.lamps ?? 0) - removedLamps);
   for (const value of params.getAll('fa')) {
     if (link.furniture.added.length >= LIMITS_FURNITURE.added) break;
     const [type, ...rest] = value.split(',');

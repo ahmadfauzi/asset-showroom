@@ -98,6 +98,20 @@ test('state: furniture in the link', async ({ page }) => {
   expect(r.lampCap).toBe(2);
 });
 
+// The lamp cap counts the lamps present in the room: a removed built lamp frees its light (the Garden has 4).
+test('state: a removed lamp frees its light for an added one', async ({ page }) => {
+  const r = await run(page, async () => {
+    const s = await import('/src/state.ts');
+    const pieces = { ids: new Set(['path-light-1', 'rock-1']), lampIds: new Set(['path-light-1']), types: new Map([['path-light', { lamp: true }]]), bounds: { x0: -3, x1: 3, z0: -3, z1: 3 }, lamps: 4 };
+    return {
+      swapped: s.fromHash('#v=2&room=garden&fr=path-light-1&fa=path-light,1,1,0&fa=path-light,1,2,0', new Set(), pieces).furniture.added.length,
+      full: s.fromHash('#v=2&room=garden&fr=rock-1&fa=path-light,1,1,0', new Set(), pieces).furniture.added.length,
+    };
+  });
+  expect(r.swapped).toBe(1);
+  expect(r.full).toBe(0);
+});
+
 // The link writes pieces in the room's order, whatever order they changed in, so undo sees equal states as equal.
 // A piece back at its built place, and a piece on the floor edge, are handled as the room expects.
 test('state: furniture follows the room piece order', async ({ page }) => {
