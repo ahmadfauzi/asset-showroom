@@ -498,4 +498,121 @@ test('pieces: the Living room is built from pieces, with lamps and ground', asyn
   expect([moved.length, still.length]).toEqual([1, 1]);
   expect(r.types).toEqual(r.pieceTypes);
   expect(r.types.filter((t) => t === 'chair')).toHaveLength(1);
+  await expectPiecesOnGround(page);
+});
+
+// Facts about the active room's pieces, after its models have loaded: ids, tags, lamps, and for each piece whether
+// its built place is inside the bounds, and the height of the fixed ground there (a downward ray against
+// built.ground only), next to the piece group's own height.
+const pieceFacts = (page: Page) =>
+  page.evaluate(async () => {
+    type Point = { x: number; y: number; z: number };
+    type Node = { userData: Record<string, unknown>; position: Point; children: Node[]; traverse(fn: (o: Node) => void): void };
+    const built = (window as unknown as {
+      showroom: {
+        rooms: () => {
+          group: Node;
+          pieces: { id: string; type: string; group: Node; home: { x: number; z: number; turn: number } }[];
+          types: { type: string }[];
+          ground: Node[];
+          bounds: { x0: number; x1: number; z0: number; z1: number };
+          lampPositions: () => Point[];
+          models: Promise<string[]>;
+        };
+      };
+    }).showroom.rooms();
+    const failed = await built.models;
+    const { dropBelow } = await import('/src/placement.ts');
+    const b = built.bounds;
+    const groundAt = (x: number, z: number) => {
+      const ys = built.ground
+        .map((mesh) => dropBelow({ x, y: 50, z } as never, mesh as never))
+        .filter((hit): hit is NonNullable<typeof hit> => hit !== null)
+        .map((hit) => hit.y);
+      return ys.length ? Math.max(...ys) : null;
+    };
+    const groups = new Set(built.pieces.map((p) => p.group));
+    return {
+      failed,
+      ids: built.pieces.map((p) => p.id),
+      tagged: built.pieces.every((p) => p.group.userData.piece === p.id),
+      shellUntagged: built.group.children.filter((c) => !groups.has(c)).every((c) => c.userData.piece === undefined),
+      lamps: built.lampPositions().length,
+      types: built.types.map((t) => t.type),
+      pieceTypes: [...new Set(built.pieces.map((p) => p.type))],
+      places: built.pieces.map((p) => ({
+        id: p.id,
+        inside: p.home.x >= b.x0 && p.home.x <= b.x1 && p.home.z >= b.z0 && p.home.z <= b.z1,
+        ground: groundAt(p.home.x, p.home.z),
+        y: p.group.position.y,
+        turn: p.home.turn,
+      })),
+      slots: Object.fromEntries(
+        built.pieces.map((p) => {
+          const slots = new Set<unknown>();
+          p.group.traverse((o) => o.userData.slot && slots.add(o.userData.slot));
+          return [p.id, [...slots]];
+        }),
+      ),
+    };
+  });
+
+// Every piece is built inside the bounds, over fixed ground, at the height of that ground.
+async function expectPiecesOnGround(page: Page) {
+  const r = await pieceFacts(page);
+  for (const place of r.places) {
+    expect(place.inside, `${place.id} inside bounds`).toBe(true);
+    expect(place.ground, `${place.id} over fixed ground`).not.toBeNull();
+    expect(Math.abs(place.y - place.ground!), `${place.id} at ground height`).toBeLessThan(1e-6);
+  }
+  return r;
+}
+
+const openRoom = async (page: Page, room: string) => {
+  await page.goto(`/#v=2&room=${room}`);
+  await expect(page.locator('#loader')).toHaveClass(/done/);
+};
+
+test('pieces: the Bedroom is built from pieces, with three lamps', async ({ page }) => {
+  await openRoom(page, 'bedroom');
+  const r = await expectPiecesOnGround(page);
+  expect(r.failed).toEqual([]);
+  expect(r.ids).toEqual(['bed', 'nightstand-1', 'nightstand-2', 'rug', 'dresser', 'desk', 'desk-chair']);
+  expect(r.tagged).toBe(true);
+  expect(r.shellUntagged).toBe(true);
+  expect(r.lamps).toBe(3);
+  expect(r.types).toEqual(r.pieceTypes);
+  expect(r.slots.bed).toEqual(['woodwork', 'bedding', 'accents']);
+});
+
+test('pieces: the Bathroom is built from pieces, and the wall-mounted items are not pieces', async ({ page }) => {
+  await openRoom(page, 'bathroom');
+  const r = await expectPiecesOnGround(page);
+  expect(r.failed).toEqual([]);
+  expect(r.ids).toEqual(['bathtub', 'toilet', 'vanity']);
+  expect(r.tagged).toBe(true);
+  // The shower, towel rail, towels, wall lamp and mirror stay in the room's own group.
+  expect(r.shellUntagged).toBe(true);
+  expect(r.slots.vanity).toEqual(['vanity', 'countertop']);
+  // Only the fixed wall lamp.
+  expect(r.lamps).toBe(1);
+});
+
+test('pieces: the Garden is built from pieces, with rocks, path lights and the table set on the deck', async ({ page }) => {
+  await openRoom(page, 'garden');
+  const r = await expectPiecesOnGround(page);
+  expect(r.failed).toEqual([]);
+  expect(r.ids).toEqual(['path-light-1', 'path-light-2', 'path-light-3', 'path-light-4', 'table-set', 'rock-1', 'rock-2', 'shrub-1', 'planter']);
+  expect(r.tagged).toBe(true);
+  expect(r.shellUntagged).toBe(true);
+  expect(r.lamps).toBe(4);
+  expect(r.types).toEqual(r.pieceTypes);
+  // The rocks keep their Rocks surface and their built turn.
+  expect(r.slots['rock-1']).toEqual(['rocks']);
+  expect(r.slots['rock-2']).toEqual(['rocks']);
+  expect(r.places.find((p) => p.id === 'rock-1')!.turn).toBe(0.6);
+  expect(r.places.find((p) => p.id === 'rock-2')!.turn).toBe(2.1);
+  // The table set stands on the deck, 0.18 m up.
+  expect(r.places.find((p) => p.id === 'table-set')!.y).toBeCloseTo(0.18, 6);
+  expect(r.slots['table-set']).toEqual(['cushions']);
 });

@@ -325,7 +325,8 @@ export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
     return loaded;
   };
 
-  // A piece of furniture with its own group at (x, 0, z), turned by rotY, holding its meshes and models (PRD 17.3).
+  // A piece of furniture with its own group at (x, y, z), turned by rotY, holding its meshes and models (PRD 17.3).
+  // y is the height of the fixed ground it is built on (the Garden's deck). The parts keep their room heights.
   // The UVs are made in metres from the room position, as add() makes them, and then the geometry moves back to
   // the piece's own frame. So every texture lands exactly where add() would put it.
   const piece = (
@@ -336,20 +337,20 @@ export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
     x = 0,
     z = 0,
     rotY = 0,
-    { ground = 'any', models = [] }: { ground?: Piece['ground']; models?: ModelSpec[] } = {},
+    { ground: stands = 'any', models = [], y = 0 }: { ground?: Piece['ground']; models?: ModelSpec[]; y?: number } = {},
   ): Piece => {
     const holder = new Group();
-    holder.position.set(x, 0, z);
+    holder.position.set(x, y, z);
     holder.rotation.y = rotY;
     holder.userData.piece = id;
     for (const mesh of meshes(parts, x, z, rotY)) {
-      mesh.geometry.translate(-x, 0, -z).rotateY(-rotY);
+      mesh.geometry.translate(-x, -y, -z).rotateY(-rotY);
       holder.add(mesh);
     }
     group.add(holder);
     const ready = Promise.all(models.map(({ id, x, y, z, ...options }) => place(id, x, y, z, options, holder)));
     const lamp = parts.some(([, material]) => material === shade);
-    const made: Piece = { id, type, name, group: holder, home: { x, z, turn: rotY }, ground, lamp };
+    const made: Piece = { id, type, name, group: holder, home: { x, z, turn: rotY }, ground: stands, lamp };
     pieces.push(made);
     if (!types.has(type)) {
       // A copy at the origin, unturned. It shares the geometry and materials.

@@ -5,12 +5,12 @@ import { box, cabinet, chair, cushion, glass, H, lamp, leg, merge, plinth, roomK
 // Bedroom, 6 × 5 m: the v1 bed and study pieces, plus a dresser. The front (+z) and right (+x) sides are open.
 export function buildBedroom(ktx2: KTX2Loader): BuiltRoom {
   const room = roomKit('bedroom', ktx2);
-  const { add } = room;
+  const { add, fixedGround, piece } = room;
 
   // Shell: feature wall behind the bed, a window over the desk in the left wall.
+  add([box(plinth, -3.4, 3.4, -0.65, -0.05, -2.9, 2.9)]);
+  fixedGround([box('floor', -3, 3, -0.05, 0, -2.5, 2.5)]);
   add([
-    box(plinth, -3.4, 3.4, -0.65, -0.05, -2.9, 2.9),
-    box('floor', -3, 3, -0.05, 0, -2.5, 2.5),
     box('featureWall', -3.15, 0.6, 0, H, -2.65, -2.5),
     box('walls', 0.6, 3, 0, H, -2.65, -2.5),
     box('walls', -3.15, -3, 0, H, -2.5, 0.4),
@@ -22,7 +22,10 @@ export function buildBedroom(ktx2: KTX2Loader): BuiltRoom {
 
   // Bed: a frame on tapered legs with a headboard, a mattress, a duvet over the foot end with its top edge folded
   // back, two pillows, and a throw over the foot.
-  add(
+  piece(
+    'bed',
+    'bed',
+    'Bed',
     [
       merge([
         soft('woodwork', 1.7, 0.2, 2.1, 0, 0.1, 0, 0.02),
@@ -41,18 +44,21 @@ export function buildBedroom(ktx2: KTX2Loader): BuiltRoom {
     -1,
     -1.35,
   );
-  // Nightstands with lamps, rug and dresser.
+  // Nightstands, each with its lamp, rug and dresser.
+  let nightstands = 0;
   for (const x of [-2.2, 0.2]) {
-    add(cabinet(0.45, 0.5, 0.4, 1, 2, 0.12), x, -2.2);
-    add(lamp(0.45, 0.12).map(([g, m]) => [g.translate(0, 0.5, 0), m] as Part), x, -2.2);
+    const parts = [...cabinet(0.45, 0.5, 0.4, 1, 2, 0.12), ...lamp(0.45, 0.12).map(([g, m]) => [g.translate(0, 0.5, 0), m] as Part)];
+    piece(`nightstand-${++nightstands}`, 'nightstand', 'Nightstand', parts, x, -2.2);
   }
-  add([soft('rugs', 2.6, 0.015, 1.8, 0, 0, 0, 0.01)], -1, -0.6);
-  add(cabinet(1.3, 0.85, 0.5, 2, 3), 1.9, -2.2);
+  piece('rug', 'rug', 'Rug', [soft('rugs', 2.6, 0.015, 1.8, 0, 0, 0, 0.01)], -1, -0.6);
+  piece('dresser', 'dresser', 'Dresser', cabinet(1.3, 0.85, 0.5, 2, 3), 1.9, -2.2);
 
-  // Study: desk under the window, chair with an Accents seat and back, desk lamp.
-  add(table(1.4, 0.7), -2.6, 1.15, Math.PI / 2);
-  add(chair('accents', 6), -1.85, 1.15, -Math.PI / 2);
-  add(lamp(0.4, 0.09).map(([g, m]) => [g.translate(0, 0.75, 0), m] as Part), -2.75, 0.65);
+  // Study: desk under the window with the desk lamp on it, chair with an Accents seat and back. The lamp stands at
+  // (-2.75, 0.65) in the room, so it moves into the desk's own frame first.
+  const desk = { x: -2.6, z: 1.15, rotY: Math.PI / 2 };
+  const deskLamp = lamp(0.4, 0.09).map(([g, m]) => [g.translate(-2.75 - desk.x, 0.75, 0.65 - desk.z).rotateY(-desk.rotY), m] as Part);
+  piece('desk', 'desk', 'Desk', [...table(1.4, 0.7), ...deskLamp], desk.x, desk.z, desk.rotY);
+  piece('desk-chair', 'desk-chair', 'Desk chair', chair('accents', 6), -1.85, 1.15, -Math.PI / 2);
 
   return room.finish(5, view([5.5, 5.8, 7], 5, 15), { x0: -3, x1: 3, z0: -2.5, z1: 2.5 });
 }

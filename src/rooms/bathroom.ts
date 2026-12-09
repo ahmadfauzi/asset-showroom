@@ -1,17 +1,17 @@
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import type { BuiltRoom } from './index';
-import { basin, bathtub, box, ceramic, cylinder, glass, H, metal, plinth, roomKit, shade, showerScreen, soft, toilet, towel, view } from './parts';
+import { basin, bathtub, box, ceramic, cylinder, glass, H, metal, plinth, roomKit, shade, showerScreen, soft, toilet, towel, view, type Part } from './parts';
 
 // Bathroom, 4 × 3.5 m. The front (+z) and right (+x) sides are open. The shower is in the back left corner, the bath
 // runs along the left wall under a window, and the toilet and vanity are on the back wall.
 export function buildBathroom(ktx2: KTX2Loader): BuiltRoom {
   const room = roomKit('bathroom', ktx2);
-  const { add, place } = room;
+  const { add, fixedGround, piece, place } = room;
 
   // Shell: tiled shower alcove in the back left corner, a window in the left wall over the bath.
+  add([box(plinth, -2.4, 2.4, -0.65, -0.05, -2.15, 2.15)]);
+  fixedGround([box('floor', -2, 2, -0.05, 0, -1.75, 1.75)]);
   add([
-    box(plinth, -2.4, 2.4, -0.65, -0.05, -2.15, 2.15),
-    box('floor', -2, 2, -0.05, 0, -1.75, 1.75),
     box('showerWall', -2.15, -0.8, 0, H, -1.9, -1.75),
     box('walls', -0.8, 2, 0, H, -1.9, -1.75),
     box('showerWall', -2.15, -2, 0, H, -1.75, -0.75),
@@ -32,13 +32,16 @@ export function buildBathroom(ktx2: KTX2Loader): BuiltRoom {
   ], -1.5, -1.72);
 
   // Bath along the left wall, tap end toward the shower.
-  add(bathtub(), -1.625, 0.9, Math.PI / 2);
+  piece('bathtub', 'bathtub', 'Bathtub', bathtub(), -1.625, 0.9, Math.PI / 2);
 
   // Toilet against the back wall.
-  add(toilet(), -0.2, -1.42);
+  piece('toilet', 'toilet', 'Toilet', toilet(), -0.2, -1.42);
 
-  // Vanity: a cabinet with two doors, a countertop, a basin and a wall lamp over the mirror.
-  add(
+  // Vanity: a cabinet with two doors, a countertop and a basin, 4.5 cm further forward. A wall lamp over the mirror.
+  piece(
+    'vanity',
+    'vanity',
+    'Vanity',
     [
       soft(metal, 1.35, 0.08, 0.45, 0, 0, 0, 0.01),
       soft('vanity', 1.45, 0.72, 0.55, 0, 0.08, 0, 0.02),
@@ -47,11 +50,11 @@ export function buildBathroom(ktx2: KTX2Loader): BuiltRoom {
         soft(metal, 0.015, 0.14, 0.015, side * 0.08, 0.4, 0.31, 0.006),
       ]),
       soft('countertop', 1.5, 0.04, 0.56, 0, 0.8, 0.01, 0.012, 1),
+      ...basin(0.84).map(([g, m]) => [g.translate(0, 0, 0.045), m] as Part),
     ],
     1.175,
     -1.465,
   );
-  add(basin(0.84), 1.175, -1.42);
   add([soft(metal, 0.05, 0.28, 0.03, 0, 2.14, -0.27), cylinder(shade, 0.07, 0.26, 0, 2.15, -0.185)], 1.175, -1.475);
 
   // A towel rail above the toilet with two towels.
