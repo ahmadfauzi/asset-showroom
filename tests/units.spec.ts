@@ -446,3 +446,56 @@ test('uploads: fillBelowHorizon fills only sky-only images', async ({ page }) =>
   // A little sky just below the middle row doesn't stop the fill.
   expect(r.spillFilled).toBe(true);
 });
+
+test('pieces: the Living room is built from pieces, with lamps and ground', async ({ page }) => {
+  // This one opens the app, then reads the active room's built room through the showroom hook.
+  await page.goto('/#v=2&room=living');
+  await expect(page.locator('#loader')).toHaveClass(/done/);
+  const r = await page.evaluate(() => {
+    type Point = { x: number; y: number; z: number };
+    type Group = { userData: Record<string, unknown>; position: Point; children: Group[] };
+    const built = (window as unknown as {
+      showroom: {
+        rooms: () => {
+          group: Group;
+          pieces: { id: string; type: string; group: Group }[];
+          types: { type: string }[];
+          ground: unknown[];
+          bounds: Record<string, number>;
+          lampPositions: () => Point[];
+        };
+      };
+    }).showroom.rooms();
+    const before = built.lampPositions().map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    const lamp = built.pieces.find((p) => p.id === 'floor-lamp')!.group;
+    lamp.position.x += 1;
+    const after = built.lampPositions().map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    lamp.position.x -= 1;
+    const groups = new Set(built.pieces.map((p) => p.group));
+    return {
+      ids: built.pieces.map((p) => p.id),
+      tagged: built.pieces.every((p) => p.group.userData.piece === p.id),
+      shellUntagged: built.group.children.filter((c) => !groups.has(c)).every((c) => c.userData.piece === undefined),
+      ground: built.ground.length,
+      bounds: built.bounds,
+      before,
+      after,
+      pieceTypes: [...new Set(built.pieces.map((p) => p.type))],
+      types: built.types.map((t) => t.type),
+    };
+  });
+  expect(r.ids).toEqual(['sofa', 'armchair', 'coffee-table', 'rug', 'pouf', 'sideboard', 'floor-lamp', 'dining-table', 'chair-1', 'chair-2', 'chair-3', 'chair-4']);
+  expect(r.tagged).toBe(true);
+  expect(r.shellUntagged).toBe(true);
+  expect(r.ground).toBeGreaterThanOrEqual(1);
+  expect(Object.values(r.bounds).every(Number.isFinite)).toBe(true);
+  expect(r.bounds).toEqual({ x0: -3.5, x1: 3.5, z0: -2.5, z1: 2.5 });
+  expect(r.before).toHaveLength(2);
+  expect(r.after).toHaveLength(2);
+  // Exactly one lamp moved, by +1 on x, and the other stayed put.
+  const moved = r.after.filter((p, i) => Math.abs(p.x - r.before[i].x - 1) < 1e-6 && p.y === r.before[i].y && p.z === r.before[i].z);
+  const still = r.after.filter((p, i) => p.x === r.before[i].x && p.y === r.before[i].y && p.z === r.before[i].z);
+  expect([moved.length, still.length]).toEqual([1, 1]);
+  expect(r.types).toEqual(r.pieceTypes);
+  expect(r.types.filter((t) => t === 'chair')).toHaveLength(1);
+});

@@ -64,5 +64,5 @@ export function buildBathroom(ktx2: KTX2Loader): BuiltRoom {
   place('ornate_mirror_01', 1.175, 1.6, -1.745, { scale: 1.35, mirror: true });
 
   // The wall lamp is close to the wall, so its light is dimmer than in the other rooms.
-  return room.finish(3, view([3.7, 3.9, 4.8], 4, 11), false, 4);
+  return room.finish(3, view([3.7, 3.9, 4.8], 4, 11), { x0: -2, x1: 2, z0: -1.75, z1: 1.75 }, false, 4);
 }

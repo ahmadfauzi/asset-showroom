@@ -88,5 +88,5 @@ export function buildGarden(ktx2: KTX2Loader): BuiltRoom {
   place('planter_box_01', 3, 0, -3.7);
   place('shrub_03', 2.62, 0.36, -3.7, { scale: 0.6 });
 
-  return room.finish(7.5, view([11, 8.5, 13], 8, 22), true);
+  return room.finish(7.5, view([11, 8.5, 13], 8, 22), { x0: -6, x1: 6, z0: -4, z1: 4 }, true);
 }
