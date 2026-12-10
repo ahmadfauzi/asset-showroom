@@ -183,6 +183,7 @@ test('a piece stays at its last good spot over a wall, the sky and off the groun
 });
 
 test('pieces that sit on others move with them', async ({ page }) => {
+  test.slow(); // two rooms
   const errors = await open(page, '#v=2&room=living');
   // The plant is the last child of the coffee table's group.
   const plant = () =>
