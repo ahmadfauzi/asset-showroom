@@ -31,7 +31,7 @@ import type { createFurniture } from './furniture/edit';
 import { emptyFurniture, unchanged, type FurnitureState } from './furniture/state';
 import { commit as record, createHistory, redo as stepForward, undo as stepBack, type History } from './history';
 import { createHud, DRAG_TYPE } from './hud';
-import { createPlacements, fallback, inside, pieceOf, surfaceAt, type Placed } from './placement';
+import { createPlacements, endDrag, fallback, holdDrag, inside, pieceOf, surfaceAt, type DragHandlers, type Placed } from './placement';
 import { accepts, fits, ROOMS, SLOT_NAMES, type RoomKey, type Slot } from './room';
 import { buildRoom, type BuiltRoom } from './rooms/index';
 import { untextured, type Piece } from './rooms/parts';
@@ -223,6 +223,7 @@ if (!gl) {
     outline.selectedObjects = chosen?.kind === 'piece' && object ? [object] : selected ? slotMeshes(active.built.group, selected) : object ? [object] : [];
     hud.setModels(modelNames(), chosen?.kind === 'model' ? chosen.index : null);
     hud.setPieces(presentPieces(), chosen?.kind === 'piece' ? chosen.id : null);
+    document.getElementById('model-bar')!.setAttribute('aria-label', chosen?.kind === 'piece' ? 'Selected piece' : 'Selected model');
   };
   const use = (texture: AnyTexture) => {
     if (!selected || !fits(selected, texture)) return;
@@ -323,29 +324,29 @@ if (!gl) {
       const piece = id === null ? undefined : presentPieces().find((p) => p.id === id);
       pressedAt = index === null && !piece ? [event.clientX, event.clientY] : null;
       if (index !== null) placements.startDrag(active, index, event);
-      else if (piece) dragPiece(piece, event, hit!.object.userData.slot ?? null);
+      else if (piece) dragPiece(piece, event);
     },
     { capture: true },
   );
-  // The editing code may still be loading when a piece is pressed. Orbit stays off until it is in, and a release
-  // before then is a click.
-  const dragPiece = (piece: Piece, event: PointerEvent, slot: Slot | null) => {
-    if (furniture) return furniture.startDrag(piece, event);
-    controls.enabled = false;
-    let released = false;
-    const up = (e: PointerEvent) => e.pointerId === event.pointerId && (released = true);
-    addEventListener('pointerup', up);
-    addEventListener('pointercancel', up);
-    const done = () => {
-      removeEventListener('pointerup', up);
-      removeEventListener('pointercancel', up);
-      controls.enabled = true;
-    };
-    editing().then((edit) => {
-      done();
-      if (released) edit.select(piece.id, slot);
-      else edit.startDrag(piece, event);
-    }, done);
+  // The editing code may still be loading when a piece is pressed. The drag holds from the press, as any drag does,
+  // and moves the piece once the code is in. A drag that ended before then ends the piece's drag as it did.
+  const dragPiece = (piece: Piece, event: PointerEvent) => {
+    if (furniture) return void furniture.startDrag(piece, event);
+    let drag: DragHandlers | null = null;
+    let ended: [boolean, boolean] | null = null;
+    const held = holdDrag(controls, event, {
+      move: (moved) => drag?.move(moved),
+      end: (dragging, cancelled) => (drag ? drag.end(dragging, cancelled) : (ended = [dragging, cancelled])),
+    });
+    if (!held) return;
+    editing().then(
+      (edit) => {
+        if (ended?.[1]) return; // cancelled, maybe by a room switch, so the piece may not be in the room that shows
+        drag = edit.dragOf(piece, event);
+        if (ended) drag.end(...ended);
+      },
+      () => ended || endDrag(),
+    );
   };
   canvas.addEventListener('pointerup', (event) => {
     if (pressedAt && Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]) < 5) select(slotAt(event));
@@ -626,7 +627,10 @@ if (!gl) {
   window.addEventListener('keydown', (event) => {
     // Keys typed in a field, such as an uploaded texture's size, stay in the field. The time slider isn't one.
     if ((event.target as Element).closest?.('input:not([type=range]),textarea,select,[contenteditable]')) return;
-    if (event.key === 'Escape') return select(null);
+    if (event.key === 'Escape') {
+      endDrag();
+      return select(null);
+    }
     if (toolbar.help.open || event.altKey) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
       event.preventDefault();
@@ -678,6 +682,7 @@ if (!gl) {
         committed: () => active.history.committed,
         pieces: () => active.built.pieces.map((p) => ({ id: p.id, x: p.group.position.x, z: p.group.position.z, y: p.group.position.y, turn: p.group.rotation.y })),
         steps: () => active.history.past.length,
+        controls,
         pieceAt: (x: number, y: number) => pieceOf(hitAt({ clientX: x, clientY: y } as MouseEvent)?.object ?? null),
       },
     });
@@ -969,6 +974,7 @@ if (!gl) {
 
   // Shows a room: its group, home view, light, surfaces and link. A switch isn't an undo step.
   const swap = (key: RoomKey) => {
+    endDrag();
     const session = sessionFor(key);
     if (active) {
       active.time = daylight.target();

@@ -1,6 +1,6 @@
 import { Group, MathUtils, Plane, Raycaster, Vector3, type Camera } from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { keyStep, pointerRay, round } from '../placement';
+import { holdDrag, keyStep, pointerRay, round, type DragHandlers } from '../placement';
 import type { Slot } from '../room';
 import type { BuiltRoom } from '../rooms/index';
 import type { Piece } from '../rooms/parts';
@@ -88,56 +88,44 @@ export function createFurniture({
   };
   const selectedPiece = () => present(getSession()).find((piece) => piece.id === chosen);
 
-  // Only one piece drag at a time, so a second finger can't start another or turn orbit back on early.
-  let held = false;
-  const plane = new Plane();
+  // What a drag of a piece pressed by this event does, for holdDrag. It follows the fixed ground, keeping the offset
+  // between the pointer and the piece. A press that moves less than 5 px is a click: it selects the piece and the
+  // surface under the pointer. A drag that moved it is one undo step. Off the floor box or the ground it can stand
+  // on, it stays at its last good spot. A cancelled drag puts it back.
+  const dragOf = (piece: Piece, event: PointerEvent): DragHandlers => {
+    const session = getSession();
+    const start = spotOf(session, piece);
+    let spot = start;
+    // The pointer's ray meets the plane at the piece's height. The piece keeps its offset from that point.
+    const plane = new Plane(new Vector3(0, 1, 0), -piece.group.position.y);
+    const ray = pointerRay(raycaster, camera, canvas, event);
+    const slot: Slot | null = ray.intersectObject(piece.group)[0]?.object.userData.slot ?? null;
+    const grab = ray.ray.intersectPlane(plane, new Vector3());
+    const offset = grab ? piece.group.position.clone().sub(grab) : new Vector3();
+    return {
+      move(moved) {
+        const at = pointerRay(raycaster, camera, canvas, moved).ray.intersectPlane(plane, new Vector3());
+        if (!at) return;
+        const next = { ...spot, x: round(at.x + offset.x), z: round(at.z + offset.z) };
+        if (put(session, piece, next)) spot = next;
+      },
+      end(dragging, cancelled) {
+        if (cancelled) return void put(session, piece, start);
+        if (!dragging) return select(piece.id, slot);
+        if (spot === start) return;
+        save(session, piece, spot);
+        onCommit();
+      },
+    };
+  };
 
   return {
     pieces: () => present(getSession()),
     select,
     selected: () => chosen,
-    // Moves a piece with the pointer over the fixed ground, keeping the offset between the pointer and the piece.
-    // Orbit is off until the release. A press that moves less than 5 px is a click: it selects the piece and the
-    // surface under the pointer. A drag that moved it is one undo step. Only the pointer that pressed counts, and
-    // only the primary button drags. Off the floor box or the ground it can stand on, it stays at its last good spot.
-    startDrag(piece: Piece, event: PointerEvent) {
-      if (held || event.button !== 0) return;
-      held = true;
-      const session = getSession();
-      const start = spotOf(session, piece);
-      let spot = start;
-      // The pointer's ray meets the plane at the piece's height. The piece keeps its offset from that point.
-      plane.set(new Vector3(0, 1, 0), -piece.group.position.y);
-      const ray = pointerRay(raycaster, camera, canvas, event);
-      const slot: Slot | null = ray.intersectObject(piece.group)[0]?.object.userData.slot ?? null;
-      const grab = ray.ray.intersectPlane(plane, new Vector3());
-      const offset = grab ? piece.group.position.clone().sub(grab) : new Vector3();
-      let dragging = false;
-      controls.enabled = false;
-      const move = (moved: PointerEvent) => {
-        if (moved.pointerId !== event.pointerId) return;
-        dragging ||= Math.hypot(moved.clientX - event.clientX, moved.clientY - event.clientY) >= 5;
-        const at = dragging && pointerRay(raycaster, camera, canvas, moved).ray.intersectPlane(plane, new Vector3());
-        if (!at) return;
-        const next = { ...spot, x: round(at.x + offset.x), z: round(at.z + offset.z) };
-        if (put(session, piece, next)) spot = next;
-      };
-      const up = (released: PointerEvent) => {
-        if (released.pointerId !== event.pointerId) return;
-        removeEventListener('pointermove', move);
-        removeEventListener('pointerup', up);
-        removeEventListener('pointercancel', up);
-        controls.enabled = true;
-        held = false;
-        if (!dragging) return select(piece.id, slot);
-        if (spot === start) return;
-        save(session, piece, spot);
-        onCommit();
-      };
-      addEventListener('pointermove', move);
-      addEventListener('pointerup', up);
-      addEventListener('pointercancel', up);
-    },
+    dragOf,
+    // Drags a piece (holdDrag in placement.ts: one drag at a time, primary button, the pressing pointer only).
+    startDrag: (piece: Piece, event: PointerEvent) => holdDrag(controls, event, dragOf(piece, event)),
     // Turns the selected piece 15° either way from its built turn, kept from 0 to 345.
     turn(by: 15 | -15) {
       const piece = selectedPiece();

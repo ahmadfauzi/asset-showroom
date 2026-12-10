@@ -372,6 +372,10 @@ test('every HUD button has an accessible name', async ({ page }) => {
   const unnamed = await page.locator('button:visible').evaluateAll((buttons) =>
     buttons.filter((b) => !(b.getAttribute('aria-label') || b.textContent?.trim())).length);
   expect(unnamed).toBe(0);
+  // With a piece selected, its bar shows and is named for a piece.
+  await page.locator('#slot-list .slot.piece', { hasText: 'Pouf' }).click();
+  await expect(page.locator('#model-bar')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Selected piece' })).toBeVisible();
 });
 
 for (const key of ['living', 'bedroom', 'bathroom', 'garden']) {

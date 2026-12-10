@@ -88,6 +88,33 @@ const drag = async (page: Page, from: { x: number; y: number }, to: { x: number;
 };
 const click = async (page: Page, at: { x: number; y: number }) => page.mouse.click(at.x, at.y);
 
+// A second finger: it presses on the canvas, then moves and lifts on the window, as the browser sends them.
+const finger = (page: Page, type: 'pointerdown' | 'pointermove' | 'pointerup', at: { x: number; y: number }) =>
+  page.evaluate(
+    ({ type, x, y }) => {
+      const target = type === 'pointerdown' ? document.getElementById('scene')! : window;
+      target.dispatchEvent(new PointerEvent(type, { pointerId: 99, pointerType: 'touch', isPrimary: false, button: 0, buttons: 1, clientX: x, clientY: y, bubbles: true }));
+    },
+    { type, x: at.x, y: at.y },
+  );
+const orbitOn = (page: Page) => page.evaluate(() => (window as any).showroom.controls.enabled as boolean);
+
+// While one drag holds, a second finger on a piece starts no drag. Lifting it doesn't turn orbit back on; the end of
+// the first drag does.
+const secondFinger = async (page: Page, hold: { x: number; y: number }, other: { x: number; y: number }) => {
+  const armchair = await piece(page, 'armchair');
+  await page.mouse.move(hold.x, hold.y);
+  await page.mouse.down();
+  await finger(page, 'pointerdown', other);
+  await finger(page, 'pointermove', { x: other.x + 120, y: other.y });
+  await finger(page, 'pointerup', { x: other.x + 120, y: other.y });
+  expect(await orbitOn(page)).toBe(false);
+  await page.mouse.move(hold.x + 60, hold.y + 20, { steps: 5 });
+  await page.mouse.up();
+  expect(await orbitOn(page)).toBe(true);
+  expect(await piece(page, 'armchair')).toEqual(armchair);
+};
+
 test('a piece can be dragged to a new spot, as one undo step', async ({ page }) => {
   const errors = await open(page, '#v=2&room=living');
   const sofa = await piece(page, 'sofa');
@@ -113,6 +140,7 @@ test('keys move, turn and remove a selected piece, one undo step each', async ({
   const errors = await open(page, '#v=2&room=living');
   await click(page, await pointOn(page, 'armchair', 0.45));
   await expect(bar(page)).toBeVisible();
+  await expect(bar(page)).toHaveAttribute('aria-label', 'Selected piece');
   await expect(pressedPieces(page)).toHaveText(['Armchair']);
   const before = await steps(page);
   const hashes = [await hash(page)];
@@ -146,6 +174,64 @@ test('keys move, turn and remove a selected piece, one undo step each', async ({
   }
   expect(await piece(page, 'armchair')).toEqual(start);
   await expect(pieceButtons(page).filter({ hasText: 'Armchair' })).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('a second pointer on a piece does not drag it while another piece drags', async ({ page }) => {
+  const errors = await open(page, '#v=2&room=living');
+  await secondFinger(page, await pointOn(page, 'sofa', 0.45), await pointOn(page, 'armchair', 0.45));
+  await expect.poll(() => hash(page)).toMatch(/[#&]f=sofa,/);
+  expect((await moves(page)).map(([id]) => id)).toEqual(['sofa']);
+  expect(errors).toEqual([]);
+});
+
+test('a second pointer on a piece does not drag it while a model drags, and the bar has an accessible name for each', async ({ page }) => {
+  test.slow();
+  const errors = await open(page, '#v=2&room=living');
+  await page.locator('#upload-input').setInputFiles('tests/fixtures/uploads/model-glb.zip');
+  await page.locator('#tabs button', { hasText: 'Uploads' }).click();
+  await expect(page.locator('.upload-swatch')).toHaveCount(1, { timeout: 150_000 });
+  await page.locator('.upload-swatch .swatch').dragTo(page.locator('#scene'), { targetPosition: await pointOnScreen(page, 1, 0, 1.2) });
+  await expect(bar(page)).toBeVisible();
+  await expect(bar(page)).toHaveAttribute('aria-label', 'Selected model');
+  const placed = () => page.evaluate(() => (window as any).showroom.placed() as { x: number; y: number; z: number }[]);
+  const [model] = await placed();
+  await secondFinger(page, await pointOnScreen(page, model.x, model.y + 0.25, model.z), await pointOn(page, 'armchair', 0.45));
+  await expect.poll(async () => (await placed())[0].x).not.toBe(model.x);
+  expect(await moves(page)).toEqual([]);
+  await pieceButtons(page).filter({ hasText: 'Pouf' }).click();
+  await expect(bar(page)).toHaveAttribute('aria-label', 'Selected piece');
+  expect(errors).toEqual([]);
+});
+
+test('a second press before the editing code loads does not drag or turn orbit back on', async ({ page }) => {
+  // The editing code waits until the test lets it load.
+  let letLoad!: () => void;
+  const held = new Promise<void>((resolve) => (letLoad = resolve));
+  await page.route(/\/src\/furniture\/edit\.ts/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const errors = await open(page, '#v=2&room=living');
+  const armchair = await piece(page, 'armchair');
+  const sofa = await pointOn(page, 'sofa', 0.45);
+  const other = await pointOn(page, 'armchair', 0.45);
+  await page.mouse.move(sofa.x, sofa.y);
+  await page.mouse.down();
+  await finger(page, 'pointerdown', other);
+  await finger(page, 'pointerup', other);
+  expect(await orbitOn(page)).toBe(false);
+  const loaded = page.waitForResponse(/\/src\/furniture\/edit\.ts/);
+  letLoad();
+  await loaded;
+  await page.waitForTimeout(1000); // the module runs
+  expect(await orbitOn(page)).toBe(false);
+  await page.mouse.move(sofa.x + 100, sofa.y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => hash(page)).toMatch(/[#&]f=sofa,/);
+  expect(await orbitOn(page)).toBe(true);
+  expect(await piece(page, 'armchair')).toEqual(armchair);
+  expect((await moves(page)).map(([id]) => id)).toEqual(['sofa']);
   expect(errors).toEqual([]);
 });
 
