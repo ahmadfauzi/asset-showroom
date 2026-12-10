@@ -14,6 +14,33 @@ export const inside = (object: Object3D | null, parent: Object3D) => {
   return false;
 };
 
+// The id of the built piece of furniture an object is part of, or null (PRD 17.3).
+export const pieceOf = (object: Object3D | null): string | null => {
+  for (; object; object = object.parent) if (object.userData.piece) return object.userData.piece;
+  return null;
+};
+
+// Sets the raycaster to the ray from the camera through the pointer on the canvas.
+const pointer = new Vector2();
+export function pointerRay(raycaster: Raycaster, camera: Camera, canvas: HTMLCanvasElement, event: MouseEvent) {
+  const { left, top, width, height } = canvas.getBoundingClientRect();
+  pointer.set(((event.clientX - left) / width) * 2 - 1, -((event.clientY - top) / height) * 2 + 1);
+  camera.updateMatrixWorld(); // a slow frame may not have done it yet since the camera last moved
+  raycaster.setFromCamera(pointer, camera);
+  return raycaster;
+}
+
+// A key step of 0.1 m, flat on the ground: dx steps to the camera's right, dz steps towards the camera (PRD 16.8).
+const UP = new Vector3(0, 1, 0);
+export function keyStep(camera: Camera, dx: number, dz: number) {
+  const forward = camera.getWorldDirection(new Vector3()).setY(0).normalize();
+  const right = new Vector3().crossVectors(forward, UP);
+  return right.multiplyScalar(dx * 0.1).addScaledVector(forward, -dz * 0.1);
+}
+
+// Stored to 0.01 m, so the link and the scene agree. + 0 turns -0 into 0.
+export const round = (n: number) => Math.round(n * 100) / 100 + 0;
+
 // Where the ray first meets the room or its models, if that face points up (a floor, a table top, the deck).
 // A wall or the sky gives null. skip is a model being dragged, so it doesn't land on itself.
 export function surfaceAt(raycaster: Raycaster, room: Object3D, skip?: Object3D): Vector3 | null {
@@ -27,11 +54,6 @@ export const dropBelow = (point: Vector3, room: Object3D, skip?: Object3D) =>
   surfaceAt(new Raycaster(new Vector3(point.x, point.y + 2, point.z), new Vector3(0, -1, 0)), room, skip);
 
 export const fallback = (room: BuiltRoom) => room.floorCentre.clone();
-
-// Stored to 0.01 m, so the link and the scene agree. + 0 turns -0 into 0.
-const round = (n: number) => Math.round(n * 100) / 100 + 0;
-
-const UP = new Vector3(0, 1, 0);
 
 export function createPlacements({
   camera,
@@ -53,14 +75,7 @@ export function createPlacements({
   onFailed: (session: Session, id: string) => void; // after a model that failed to load is taken out of the room
 }) {
   const raycaster = new Raycaster();
-  const pointer = new Vector2();
-  const aim = (event: PointerEvent) => {
-    const { left, top, width, height } = canvas.getBoundingClientRect();
-    pointer.set(((event.clientX - left) / width) * 2 - 1, -((event.clientY - top) / height) * 2 + 1);
-    camera.updateMatrixWorld(); // a slow frame may not have done it yet since the camera last moved
-    raycaster.setFromCamera(pointer, camera);
-    return raycaster;
-  };
+  const aim = (event: PointerEvent) => pointerRay(raycaster, camera, canvas, event);
   const put = (object: Object3D, { x, y, z, turn }: Placement) => {
     object.position.set(x, y, z);
     object.rotation.y = MathUtils.degToRad(turn);
@@ -135,10 +150,8 @@ export function createPlacements({
       const { built, placed } = active();
       const entry = chosen === null ? null : placed[chosen];
       if (!entry) return;
-      const forward = camera.getWorldDirection(new Vector3()).setY(0).normalize();
-      const right = new Vector3().crossVectors(forward, UP);
       const { x, y, z } = entry.placement;
-      const at = dropBelow(new Vector3(x, y, z).addScaledVector(right, dx * 0.1).addScaledVector(forward, -dz * 0.1), built.group, entry.object);
+      const at = dropBelow(new Vector3(x, y, z).add(keyStep(camera, dx, dz)), built.group, entry.object);
       if (at) change(entry, { ...entry.placement, x: round(at.x), y: round(at.y), z: round(at.z) });
     },
     // Removes the selected model.

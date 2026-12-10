@@ -1,6 +1,6 @@
 import manifest from '@manifest';
 import { LAMP_POOL } from './daylight';
-import { emptyFurniture, LIMITS_FURNITURE, type FurnitureState } from './furniture/state';
+import { emptyFurniture, LIMITS_FURNITURE, onFloor, type FurnitureState } from './furniture/state';
 import { accepts, isRoom, ROOMS, type RoomKey, type Slot } from './room';
 import type { Bounds } from './rooms/parts';
 import { LIMITS, type Placement, type Sky } from './uploads/types';
@@ -19,8 +19,6 @@ export type LinkPieces = {
 
 const UPLOAD_ID = /^u-[0-9a-f]{8}$/;
 const NUMBER = /^-?\d+(\.\d+)?$/;
-// A piece's middle may be 1 cm past the floor box (PRD 17.3), plus a little for rounding.
-const SPARE = 0.01 + 1e-9;
 
 // Two decimals, never "-0.00": a link and its reload must give the same string.
 const fixed = (n: number) => (Number(n.toFixed(2)) + 0).toFixed(2);
@@ -72,7 +70,7 @@ function spot(values: string[], bounds?: Bounds) {
   if (values.length !== 3 || !values.every((n) => NUMBER.test(n))) return null;
   const [x, z, turn] = values.map((n) => Number(n) + 0);
   if ([x, z].some((n) => Math.abs(n) > LIMITS_FURNITURE.coord) || turn % 15 !== 0 || turn < 0 || turn > 345) return null;
-  if (bounds && (x < bounds.x0 - SPARE || x > bounds.x1 + SPARE || z < bounds.z0 - SPARE || z > bounds.z1 + SPARE)) return null;
+  if (bounds && !onFloor(bounds, x, z)) return null;
   return { x, z, turn };
 }
 

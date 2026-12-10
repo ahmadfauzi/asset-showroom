@@ -656,6 +656,59 @@ test('pieces: the Bathroom is built from pieces, and the wall-mounted items are 
   expect(r.slots.vanity).toEqual(['vanity', 'countertop']);
   // Only the fixed wall lamp.
   expect(r.lamps).toBe(1);
+  // Each wall-mounted item, found by its material or surface, has no piece above it. The vanity is not a lamp.
+  const wall = await page.evaluate(() => {
+    type Node = { userData: Record<string, unknown>; parent: Node | null; material?: unknown; isMesh?: boolean; traverse(fn: (o: Node) => void): void };
+    const built = (window as unknown as {
+      showroom: { rooms: () => { group: Node; pieces: { id: string; lamp: boolean }[]; shade: unknown; mirrors: unknown[] } };
+    }).showroom.rooms();
+    const inPiece = (object: Node) => {
+      for (let o: Node | null = object; o; o = o.parent) if (o.userData.piece) return true;
+      return false;
+    };
+    const found: Record<string, boolean[]> = { towels: [], screen: [], shade: [], mirror: [] };
+    built.group.traverse((o) => {
+      if (!o.isMesh) return;
+      const material = o.material as { transparent?: boolean };
+      if (o.userData.slot === 'towels') found.towels.push(inPiece(o));
+      if (material.transparent) found.screen.push(inPiece(o));
+      if (o.material === built.shade) found.shade.push(inPiece(o));
+      if (built.mirrors.includes(o.material)) found.mirror.push(inPiece(o));
+    });
+    return { found, vanityLamp: built.pieces.find((p) => p.id === 'vanity')!.lamp, lamps: built.pieces.filter((p) => p.lamp).map((p) => p.id) };
+  });
+  for (const [item, inPieces] of Object.entries(wall.found)) {
+    expect(inPieces.length, `${item} meshes`).toBeGreaterThan(0);
+    expect(inPieces.every((inside) => !inside), `${item} is not in a piece`).toBe(true);
+  }
+  expect(wall.vanityLamp).toBe(false);
+  expect(wall.lamps).toEqual([]);
+});
+
+test('pieces: a copy gets its own id and no texture spread overlay', async ({ page }) => {
+  await openRoom(page, 'living');
+  const r = await page.evaluate(async () => {
+    type Node = { userData: Record<string, unknown>; children: Node[]; add(o: Node): void; remove(o: Node): void; clone(): Node; uuid: string };
+    const built = (window as unknown as {
+      showroom: { rooms: () => { pieces: { id: string; type: string; group: Node }[]; types: { type: string; make(id: string): Promise<Node> }[] } };
+    }).showroom.rooms();
+    const source = built.pieces.find((p) => p.id === 'chair-1')!.group;
+    // An overlay as the spread adds one, next to the piece's meshes.
+    const overlay = source.children[0].clone();
+    overlay.userData = { overlay: true };
+    source.add(overlay);
+    const copy = await built.types.find((t) => t.type === 'chair')!.make('chair+1');
+    source.remove(overlay);
+    return {
+      id: copy.userData.piece,
+      overlays: copy.children.filter((c) => c.userData.overlay).length,
+      children: copy.children.length,
+      sourceChildren: source.children.length,
+    };
+  });
+  expect(r.id).toBe('chair+1');
+  expect(r.overlays).toBe(0);
+  expect(r.children).toBe(r.sourceChildren);
 });
 
 test('pieces: the Garden is built from pieces, with rocks, path lights and the table set on the deck', async ({ page }) => {

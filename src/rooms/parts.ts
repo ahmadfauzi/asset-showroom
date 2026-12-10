@@ -241,7 +241,7 @@ export type Piece = {
   ground: 'any' | 'lawn-path';
   lamp: boolean;
 };
-export type PieceType = { type: string; name: string; lamp: boolean; make(): Promise<Group> };
+export type PieceType = { type: string; name: string; lamp: boolean; make(id: string): Promise<Group> };
 
 // Starts a room: one placeholder-coloured material per surface the room has, a group, and add() to place parts.
 export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
@@ -353,12 +353,15 @@ export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
     const made: Piece = { id, type, name, group: holder, home: { x, z, turn: rotY }, ground: stands, lamp };
     pieces.push(made);
     if (!types.has(type)) {
-      // A copy at the origin, unturned. It shares the geometry and materials.
-      const make = () =>
+      // A copy at the origin, unturned, with its own id. It shares the geometry and materials. A texture spread
+      // in the piece just then has overlays in it for 0.6 s (main.ts), which the copy leaves out.
+      const make = (copyId: string) =>
         ready.then(() => {
           const copy = holder.clone();
+          for (const child of copy.children.filter((c) => c.userData.overlay)) copy.remove(child);
           copy.position.set(0, 0, 0);
           copy.rotation.set(0, 0, 0);
+          copy.userData.piece = copyId;
           return copy;
         });
       types.set(type, { type, name, lamp, make });

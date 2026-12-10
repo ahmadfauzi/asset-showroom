@@ -51,7 +51,7 @@ test.describe('set isolation', () => {
   test.describe.configure({ mode: 'serial' });
   const outDir = join(tmpdir(), 'asset-showroom-isolation');
   const build = (env: Record<string, string> = {}) =>
-    spawnSync('npx', ['vite', 'build', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'error'], {
+    spawnSync('npx', ['vite', 'build', '--outDir', outDir, '--emptyOutDir', '--manifest', '--logLevel', 'error'], {
       cwd: root,
       encoding: 'utf8',
       shell: true,
@@ -98,11 +98,12 @@ test.describe('set isolation', () => {
     }
   });
 
-  // The start-up JavaScript before v3: the entry chunk (assets/index-*.js) of `VITE_ASSET_SET=fixture npx vite build`
-  // on commit d83e87d, which has the same code as 64c77f1.
-  const ENTRY_BYTES_V2 = 877165;
+  // The start-up JavaScript before v3 was 877,165 bytes: the entry chunk of `VITE_ASSET_SET=fixture npx vite build`
+  // on commit d83e87d, which has the same code as 64c77f1 (ENTRY_BYTES_V2).
+  // The start-up JavaScript of v3: the entry script and the chunks index.html preloads, on commit 0806b90.
+  const ENTRY_BYTES_V3 = 916121;
 
-  test('upload code is not in the start-up JavaScript', () => {
+  test('upload and furniture editing code is not in the start-up JavaScript', () => {
     const run = build();
     expect(run.status, run.stderr).toBe(0);
     // The entry script and every chunk index.html preloads, which is all the JavaScript loaded at start.
@@ -114,9 +115,16 @@ test.describe('set isolation', () => {
     for (const { file, code } of chunks) {
       for (const text of ['Kaydara', 'EXRLoader', 'GLTFExporter', 'invalid zip data']) expect(code.includes(text), `${text} in ${file}`).toBe(false);
     }
+    // The furniture editing code is a chunk of its own that only import() loads. The minifier renames its functions,
+    // so Vite's build manifest says which chunk holds it. src/furniture/state.ts is data for the share link, so it is
+    // in start-up on purpose. The Furniture tab (src/furniture/tab.ts) is not written yet.
+    const built: Record<string, { file: string; isDynamicEntry?: boolean }> = JSON.parse(readFileSync(join(outDir, '.vite/manifest.json'), 'utf8'));
+    const edit = built['src/furniture/edit.ts'];
+    expect(edit?.isDynamicEntry, 'src/furniture/edit.ts is loaded with import()').toBe(true);
+    expect(files).not.toContain(edit.file);
     const total = chunks.reduce((sum, { code }) => sum + code.length, 0);
-    // PRD 16.11: v3 may add up to 50 KB (raised from 10 KB, then 30 KB, on 19 Nov 2026).
-    expect(total, `start-up JavaScript: ${files.join(', ')} = ${total} bytes`).toBeLessThanOrEqual(ENTRY_BYTES_V2 + 50 * 1024);
+    // PRD 17.9: v4 may add up to 30 KB.
+    expect(total, `start-up JavaScript: ${files.join(', ')} = ${total} bytes`).toBeLessThanOrEqual(ENTRY_BYTES_V3 + 30 * 1024);
   });
 
   test.afterAll(() => rmSync(outDir, { recursive: true, force: true }));

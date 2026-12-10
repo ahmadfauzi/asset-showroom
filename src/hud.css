@@ -172,8 +172,8 @@ button svg {
     0 0 0 3.5px var(--accent);
 }
 
-/* A placed model has a round mark where a surface shows its texture. */
-.slot.model .thumb {
+/* A placed model or a piece of furniture has a round mark where a surface shows its texture. */
+.slot:is(.model, .piece) .thumb {
   border-radius: 50%;
   background: var(--line-strong);
 }

@@ -12,7 +12,8 @@ const open = async (page: Page, hash = '') => {
   return errors;
 };
 const hash = (page: Page) => page.evaluate(() => decodeURIComponent(location.hash));
-const slot = (page: Page, name: string) => page.locator('.slot', { hasText: name });
+// A surface button. Piece buttons such as "Floor lamp" are left out.
+const slot = (page: Page, name: string) => page.locator('.slot:not(.piece)', { hasText: name });
 const tab = (page: Page, name: string) => page.locator('#tabs button', { hasText: name });
 const clock = (page: Page) => page.locator('#daylight .clock');
 const room = (page: Page, name: string) => page.locator('#rooms button', { hasText: name });
@@ -146,11 +147,16 @@ test('keys from PRD 6.10', async ({ page }) => {
   const cameraPosition = () =>
     page.evaluate(() => (window as unknown as { showroom: { camera: { position: object } } }).showroom.camera.position);
   const start = await cameraPosition();
-  const canvas = page.locator('#scene');
-  const box = (await canvas.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Pressing on a piece of furniture drags it (PRD 17.3), so the drag starts on the feature wall.
+  const wall = await page.evaluate(() => {
+    const { camera } = (window as any).showroom;
+    camera.updateMatrixWorld();
+    const point = camera.position.clone().set(0, 2.3, -2.5).project(camera);
+    return { x: ((point.x + 1) / 2) * innerWidth, y: ((1 - point.y) / 2) * innerHeight };
+  });
+  await page.mouse.move(wall.x, wall.y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 - 200, box.y + box.height / 2 - 100, { steps: 5 });
+  await page.mouse.move(wall.x - 200, wall.y + 100, { steps: 5 });
   await page.mouse.up();
   await expect.poll(cameraPosition).not.toEqual(start);
   await page.keyboard.press('r');
