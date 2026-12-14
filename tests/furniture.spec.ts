@@ -530,3 +530,331 @@ test.describe('on a narrow touch screen', () => {
     expect(errors).toEqual([]);
   });
 });
+
+// The Furniture tab: adding pieces, putting removed ones back and putting the room back (PRD 17.4), and placed
+// models on pieces that change (PRD 17.3).
+const furnitureTab = (page: Page) => page.locator('#tabs button', { hasText: 'Furniture' });
+const typeSwatches = (page: Page) => page.locator('#furniture-swatches .swatch');
+const typeSwatch = (page: Page, name: string) => typeSwatches(page).filter({ has: page.locator('.label', { hasText: new RegExp(`^${name}$`) }) });
+const swatchNames = (page: Page) => typeSwatches(page).locator('.label').allTextContents();
+const putBack = (page: Page) => page.locator('#furniture-swatches .reset');
+const toast = (page: Page) => page.locator('#toast');
+const openFurniture = async (page: Page) => {
+  await furnitureTab(page).click();
+  await expect(typeSwatches(page).first()).toBeVisible();
+};
+// The fa= entries in the link, as [type, x, z, turn].
+const adds = async (page: Page) =>
+  [...(await hash(page)).matchAll(/[#&]fa=([^&]*)/g)].map((m) => m[1].split(',')).map(([type, x, z, turn]) => [type, Number(x), Number(z), Number(turn)] as const);
+// The pieces in the room now, added copies included. A copy's id has a + in it.
+const present = (page: Page) => page.evaluate((): (PieceInfo & { type: string })[] => (window as any).showroom.present());
+const copies = async (page: Page) => (await present(page)).filter((p) => p.id.includes('+'));
+type Placement = { id: string; x: number; y: number; z: number; turn: number };
+const placed = (page: Page) => page.evaluate((): Placement[] => (window as any).showroom.placed());
+
+test("the Furniture tab lists the room's own types", async ({ page }) => {
+  test.slow(); // two rooms
+  const errors = await open(page, '#v=2&room=living');
+  // It is never dimmed, even with a surface selected, and it stays open when a surface is picked.
+  await page.locator('#slot-list .slot:not(.piece)').first().click();
+  await expect(furnitureTab(page)).toBeEnabled();
+  await openFurniture(page);
+  await expect(page.locator('#swatches')).toBeHidden();
+  await expect(putBack(page)).toBeVisible();
+  expect(await swatchNames(page)).toEqual(expect.arrayContaining(['Sofa', 'Armchair', 'Dining chair', 'Floor lamp']));
+  expect(await swatchNames(page)).not.toContain('Bathtub');
+  // One swatch per type: four dining chairs give one.
+  expect((await swatchNames(page)).filter((name) => name === 'Dining chair')).toHaveLength(1);
+  // Each swatch gets a picture of its piece.
+  await expect(typeSwatch(page, 'Sofa').locator('img')).toBeVisible();
+  await page.locator('#slot-list .slot:not(.piece)').nth(1).click();
+  await expect(page.locator('#furniture-swatches')).toBeVisible();
+  await page.locator('#rooms button', { hasText: 'Bathroom' }).click();
+  await expect.poll(() => hash(page)).toContain('room=bathroom');
+  await openFurniture(page);
+  await expect.poll(() => swatchNames(page)).toContain('Bathtub');
+  expect(await swatchNames(page)).not.toContain('Sofa');
+  expect(errors).toEqual([]);
+});
+
+test('clicking a swatch adds a copy in the middle of the view, or the floor centre', async ({ page }) => {
+  const errors = await open(page, '#v=2&room=living');
+  await openFurniture(page);
+  const before = await steps(page);
+  // Where the middle of the view meets the floor. Furniture in the way doesn't count.
+  const middle = await page.evaluate(() => {
+    const { camera } = (window as any).showroom;
+    camera.updateMatrixWorld();
+    const ray = camera.position.clone().set(0, 0, 0.5).unproject(camera).sub(camera.position);
+    const point = camera.position.clone().addScaledVector(ray, -camera.position.y / ray.y);
+    return [point.x, point.z];
+  });
+  await typeSwatch(page, 'Armchair').click();
+  await expect.poll(() => adds(page)).toHaveLength(1);
+  const [[type, x, z, turn]] = await adds(page);
+  expect([type, turn]).toEqual(['armchair', 0]);
+  expect(x).toBeCloseTo(middle[0], 1);
+  expect(z).toBeCloseTo(middle[1], 1);
+  const [copy] = await copies(page);
+  expect([copy.type, copy.x, copy.y, copy.z]).toEqual(['armchair', x, 0, z]);
+  expect(await steps(page)).toBe(before + 1);
+  // The copy is selected, and named after the built one.
+  await expect(bar(page)).toBeVisible();
+  await expect(pressedPieces(page)).toHaveText(['Armchair 2']);
+  // Look straight at the back wall, then click in the same task, before the orbit limits turn the camera back.
+  await page.evaluate(() => {
+    const { camera } = (window as any).showroom;
+    camera.position.set(0, 1.5, 0);
+    camera.lookAt(0, 1.5, -2.5);
+    camera.updateMatrixWorld();
+    document.querySelector<HTMLButtonElement>('#furniture-swatches .swatch[data-type="armchair"]')!.click();
+  });
+  await expect.poll(() => adds(page)).toHaveLength(2);
+  expect((await adds(page))[1]).toEqual(['armchair', 0, 0, 0]);
+  await expect(pressedPieces(page)).toHaveText(['Armchair 3']);
+  expect(await steps(page)).toBe(before + 2);
+  await page.keyboard.press('r');
+  // An added copy moves, turns and goes like a built piece, and undo brings it back.
+  await page.keyboard.press('e');
+  await expect.poll(async () => (await adds(page))[1]).toEqual(['armchair', 0, 0, 15]);
+  await page.keyboard.press('Delete');
+  await expect.poll(() => adds(page)).toHaveLength(1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => adds(page)).toHaveLength(2);
+  expect(await hash(page)).not.toContain('NaN');
+  expect(errors).toEqual([]);
+});
+
+test('dragging a swatch onto the floor adds a copy there', async ({ page }) => {
+  const errors = await open(page, '#v=2&room=living');
+  await openFurniture(page);
+  await typeSwatch(page, 'Pouf').dragTo(page.locator('#scene'), { targetPosition: await pointOnScreen(page, 1, 0, 1.2) });
+  await expect.poll(() => adds(page)).toHaveLength(1);
+  const [[type, x, z, turn]] = await adds(page);
+  expect([type, turn]).toEqual(['pouf', 0]);
+  expect(x).toBeCloseTo(1, 1);
+  expect(z).toBeCloseTo(1.2, 1);
+  await expect(pressedPieces(page)).toHaveText(['Pouf 2']);
+  expect(errors).toEqual([]);
+});
+
+test('the 11th added piece is refused', async ({ page }) => {
+  test.slow();
+  const errors = await open(page, '#v=2&room=living');
+  await openFurniture(page);
+  for (let i = 1; i <= 10; i++) {
+    await typeSwatch(page, 'Pouf').click();
+    await expect.poll(() => adds(page)).toHaveLength(i);
+  }
+  const before = await steps(page);
+  await typeSwatch(page, 'Pouf').click();
+  await expect(toast(page)).toHaveText('This room has 10 added pieces. Remove one first.');
+  expect(await adds(page)).toHaveLength(10);
+  expect(await steps(page)).toBe(before);
+  expect(await copies(page)).toHaveLength(10);
+  expect(errors).toEqual([]);
+});
+
+test('a lamp past the lamp limit is refused', async ({ page }) => {
+  test.slow(); // two rooms
+  // The Garden's 4 path lights fill the lamp lights.
+  const errors = await open(page, '#v=2&room=garden');
+  await openFurniture(page);
+  await typeSwatch(page, 'Path light').click();
+  await expect(toast(page)).toHaveText('This room has 4 lamps. Remove one first.');
+  expect(await adds(page)).toEqual([]);
+  // The Living room has 2 lamps (the floor lamp and the dining table's pendant), so it takes 2 more.
+  await page.locator('#rooms button', { hasText: 'Living room' }).click();
+  await expect.poll(() => hash(page)).toContain('room=living');
+  await openFurniture(page);
+  for (let i = 1; i <= 2; i++) {
+    await typeSwatch(page, 'Floor lamp').click();
+    await expect.poll(() => adds(page)).toHaveLength(i);
+  }
+  await page.evaluate(() => (document.getElementById('toast')!.textContent = ''));
+  await typeSwatch(page, 'Dining table').click();
+  await expect(toast(page)).toHaveText('This room has 4 lamps. Remove one first.');
+  expect(await adds(page)).toHaveLength(2);
+  // Every lamp has a light: 4 lamps, and the copies' lights stand at their shades.
+  await expect.poll(async () => (await lamps(page)).length).toBe(4);
+  const shades = await lamps(page);
+  const now = await lights(page);
+  for (const shade of shades) expect(now.some((p) => p.every((v, k) => Math.abs(v - shade[k]) < 1e-6))).toBe(true);
+  // A non-lamp piece still goes in.
+  await typeSwatch(page, 'Pouf').click();
+  await expect.poll(() => adds(page)).toHaveLength(3);
+  expect(errors).toEqual([]);
+});
+
+test('a removed built piece comes back from its swatch without counting', async ({ page }) => {
+  // The pouf is removed and the room already has 10 added copies.
+  const errors = await open(page, `#v=2&room=living&fr=pouf${'&fa=armchair,0.00,0.00,0'.repeat(10)}`);
+  const home = await piece(page, 'pouf');
+  await openFurniture(page);
+  const before = await steps(page);
+  await typeSwatch(page, 'Pouf').click();
+  await expect.poll(() => hash(page)).not.toContain('fr=pouf');
+  expect(await hash(page)).not.toContain('fa=pouf');
+  expect(await adds(page)).toHaveLength(10);
+  expect(await steps(page)).toBe(before + 1);
+  expect([home.x, home.z, home.turn]).toEqual([1.2, 0.2, 0]);
+  expect(await piece(page, 'pouf')).toEqual(home);
+  await expect(pressedPieces(page)).toHaveText(['Pouf']);
+  // With none removed, the 11th copy is refused.
+  await typeSwatch(page, 'Pouf').click();
+  await expect(toast(page)).toHaveText('This room has 10 added pieces. Remove one first.');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => hash(page)).toContain('fr=pouf');
+  expect(errors).toEqual([]);
+});
+
+test('Put furniture back is one undo step', async ({ page }) => {
+  const errors = await open(page, '#v=2&room=living');
+  const start = await pieces(page);
+  const link = await hash(page);
+  await openFurniture(page);
+  // Move two pieces, remove one and add one.
+  const select = async (name: string) => {
+    await pieceButtons(page).filter({ hasText: new RegExp(`^${name}$`) }).click();
+    await expect(pressedPieces(page)).toHaveText([name]);
+  };
+  await select('Armchair');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => hash(page)).toMatch(/[#&]f=armchair,/);
+  await select('Pouf');
+  await page.keyboard.press('e');
+  await expect.poll(() => hash(page)).toMatch(/[#&]f=pouf,/);
+  await select('Floor lamp');
+  await page.keyboard.press('Delete');
+  await expect.poll(() => hash(page)).toContain('fr=floor-lamp');
+  await typeSwatch(page, 'Sofa').click();
+  await expect.poll(() => adds(page)).toHaveLength(1);
+  const changed = await hash(page);
+  const before = await steps(page);
+  await putBack(page).click();
+  await expect.poll(() => hash(page)).toBe(link);
+  expect(await hash(page)).not.toMatch(/[#&]f[ra]?=/);
+  expect(await steps(page)).toBe(before + 1);
+  expect(await pieces(page)).toEqual(start);
+  expect(await copies(page)).toEqual([]);
+  await expect(pieceButtons(page).filter({ hasText: 'Floor lamp' })).toHaveCount(1);
+  await expect(bar(page)).toBeHidden();
+  // One undo brings every change back.
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => hash(page)).toBe(changed);
+  expect(await copies(page)).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('added pieces come back after a reload', async ({ page }) => {
+  test.slow(); // two loads
+  const errors = await open(page, '#v=2&room=living');
+  await openFurniture(page);
+  await typeSwatch(page, 'Armchair').click();
+  await expect.poll(() => adds(page)).toHaveLength(1);
+  await typeSwatch(page, 'Pouf').dragTo(page.locator('#scene'), { targetPosition: await pointOnScreen(page, 1, 0, 1.2) });
+  await expect.poll(() => adds(page)).toHaveLength(2);
+  await page.keyboard.press('e');
+  await expect.poll(async () => (await adds(page))[1][3]).toBe(15);
+  const link = await hash(page);
+  const without = (list: (PieceInfo & { type: string })[]) => list.map(({ id: _id, ...rest }) => rest);
+  const before = without(await copies(page));
+  await page.reload();
+  await expect(page.locator('#loader')).toHaveClass(/done/);
+  expect(await hash(page)).toBe(link);
+  await expect.poll(async () => without(await copies(page))).toEqual(before);
+  await expect(pieceButtons(page).filter({ hasText: /^Armchair [12]$/ })).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test.describe('placed models on pieces', () => {
+  test.describe.configure({ mode: 'serial' });
+  let page: Page;
+  let errors: string[];
+  // Each model by where it was dropped: on the coffee table, and on the sideboard.
+  const onTable = async () => (await placed(page))[0];
+  const onSideboard = async () => (await placed(page))[1];
+
+  test.beforeAll(async ({ browser }) => {
+    page = await browser.newPage();
+  });
+  test.afterAll(() => page.close());
+
+  test('a model on a table drops when the table moves or is removed, in the same undo step', async () => {
+    test.slow(); // an upload
+    errors = await open(page, '#v=2&room=living');
+    await page.locator('#upload-input').setInputFiles('tests/fixtures/uploads/model-glb.zip');
+    await page.locator('#tabs button', { hasText: 'Uploads' }).click();
+    await expect(page.locator('.upload-swatch')).toHaveCount(1, { timeout: 150_000 });
+    const swatch = page.locator('.upload-swatch .swatch');
+    // The coffee table's top is at about 0.36 m, the sideboard's at 0.7 m.
+    await swatch.dragTo(page.locator('#scene'), { targetPosition: await pointOnScreen(page, -0.5, 0.36, -0.7) });
+    await expect.poll(async () => (await placed(page)).length).toBe(1);
+    await swatch.dragTo(page.locator('#scene'), { targetPosition: await pointOnScreen(page, -3.25, 0.7, -0.4) });
+    await expect.poll(async () => (await placed(page)).length).toBe(2);
+    const table = await onTable();
+    const sideboard = await onSideboard();
+    expect(table.y).toBeGreaterThan(0.3);
+    expect(sideboard.y).toBeGreaterThan(0.6);
+
+    // Moving the sofa changes neither model.
+    const sofa = await pointOn(page, 'sofa', 0.45);
+    await drag(page, sofa, { x: sofa.x + 60, y: sofa.y });
+    await expect.poll(() => hash(page)).toMatch(/[#&]f=sofa,/);
+    expect(await placed(page)).toEqual([table, sideboard]);
+
+    // Dragging the coffee table away drops its model to the floor where it stood, in one undo step.
+    const before = await steps(page);
+    const linked = await hash(page);
+    const from = await pointOn(page, 'coffee-table', 0.36);
+    await drag(page, from, await releaseFor(page, from, 'coffee-table', 1.5, 1.5), 20);
+    await expect.poll(() => hash(page)).toMatch(/[#&]f=coffee-table,/);
+    expect(await onTable()).toEqual({ ...table, y: 0 });
+    expect(await onSideboard()).toEqual(sideboard);
+    expect(await steps(page)).toBe(before + 1);
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => hash(page)).toBe(linked);
+    expect(await placed(page)).toEqual([table, sideboard]);
+
+    // Removing the coffee table drops it too.
+    await pieceButtons(page).filter({ hasText: /^Coffee table$/ }).click();
+    await expect(pressedPieces(page)).toHaveText(['Coffee table']);
+    await page.keyboard.press('Delete');
+    await expect.poll(() => hash(page)).toContain('fr=coffee-table');
+    expect(await onTable()).toEqual({ ...table, y: 0 });
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => hash(page)).toBe(linked);
+    expect(await onTable()).toEqual(table);
+    expect(await hash(page)).not.toContain('NaN');
+    expect(errors).toEqual([]);
+  });
+
+  test('a model on a moved table drops when the furniture is put back', async () => {
+    const table = await onTable();
+    const sideboard = await onSideboard();
+    // Drag the coffee table to open floor: its model drops.
+    const from = await pointOn(page, 'coffee-table', 0.36);
+    await drag(page, from, await releaseFor(page, from, 'coffee-table', 1.5, 1.5), 20);
+    await expect.poll(() => hash(page)).toMatch(/[#&]f=coffee-table,/);
+    expect((await onTable()).y).toBe(0);
+    // Put the model back on the moved table, then put the furniture back.
+    const moved = await piece(page, 'coffee-table');
+    const at = await pointOnScreen(page, moved.x - 0.4, 0.36, moved.z);
+    const model = await pointOnScreen(page, table.x, 0.25, table.z);
+    await drag(page, model, at, 20);
+    await expect.poll(async () => (await onTable()).y).toBeGreaterThan(0.3);
+    const raised = await onTable();
+    await openFurniture(page);
+    const before = await steps(page);
+    await putBack(page).click();
+    await expect.poll(() => hash(page)).not.toMatch(/[#&]f=/);
+    expect(await onTable()).toEqual({ ...raised, y: 0 });
+    expect(await onSideboard()).toEqual(sideboard);
+    expect(await steps(page)).toBe(before + 1);
+    // One undo puts the table and its model back together.
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => hash(page)).toMatch(/[#&]f=coffee-table,/);
+    expect(await onTable()).toEqual(raised);
+    expect(errors).toEqual([]);
+  });
+});

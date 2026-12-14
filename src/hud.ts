@@ -6,9 +6,11 @@ import type { AnyTexture } from './uploads/types';
 
 export const CATEGORIES = { wood: 'Wood', stone: 'Stone and tiles', fabric: 'Fabric and leather', wall: 'Wall finishes', ground: 'Ground' };
 type Category = TextureInfo['category'];
-// The Uploads tab comes last (PRD 16.6).
-const TABS = { ...CATEGORIES, uploads: 'Uploads' };
-type Tab = keyof typeof TABS;
+// Furniture comes before Uploads, which comes last (PRD 16.6, 17.4).
+const TABS = { ...CATEGORIES, furniture: 'Furniture', uploads: 'Uploads' };
+export type Tab = keyof typeof TABS;
+// Tabs that keep showing when a surface is selected, and are never dimmed.
+const STAY = new Set<Tab>(['furniture', 'uploads']);
 
 // The texture to drag onto a surface travels in the drag data under this type.
 export const DRAG_TYPE = 'text/x-asset-showroom-texture';
@@ -30,6 +32,7 @@ export function createHud({
   onRoom,
   onModel,
   onPiece,
+  onTab,
 }: {
   onSelect: (slot: Slot | null) => void;
   onApply: (texture: AnyTexture) => void;
@@ -37,6 +40,7 @@ export function createHud({
   onRoom: (room: RoomKey) => void;
   onModel: (index: number) => void;
   onPiece: (id: string) => void;
+  onTab: (tab: Tab) => void; // after a tab button is pressed
 }) {
   let applied: Partial<Record<Slot, AnyTexture>> = {};
   let selected: Slot | null = null;
@@ -63,6 +67,7 @@ export function createHud({
     button.addEventListener('click', () => {
       tab = category;
       render();
+      onTab(category);
     });
     document.getElementById('tabs')!.append(button);
     tabButtons[category] = button;
@@ -70,6 +75,7 @@ export function createHud({
 
   const swatches = document.getElementById('swatches')!;
   const uploadSwatches = document.getElementById('upload-swatches')!;
+  const furnitureSwatches = document.getElementById('furniture-swatches')!;
   const empty = element('div', 'empty', 'No textures in this category yet.');
   swatches.append(empty);
   const swatchButtons = manifest.textures.map((texture) => {
@@ -143,9 +149,9 @@ export function createHud({
     chipText.textContent = selected ? `Textures for the ${SLOT_NAMES[selected].toLowerCase()}` : 'Select a surface to apply a texture';
     chipClear.hidden = !selected;
 
-    // Uploaded textures fit every surface, so the Uploads tab is never dimmed.
+    // Uploaded textures fit every surface, and furniture isn't a texture, so those two tabs are never dimmed.
     for (const [category, button] of Object.entries(tabButtons) as [Tab, HTMLButtonElement][]) {
-      button.disabled = category !== 'uploads' && !!selected && !accepts(selected, category);
+      button.disabled = !STAY.has(category) && !!selected && !accepts(selected, category as Category);
       button.setAttribute('aria-pressed', String(category === tab));
     }
 
@@ -155,8 +161,9 @@ export function createHud({
       dot.hidden = !inUse.has(texture.slug);
     }
     empty.hidden = swatchButtons.some(({ button }) => !button.hidden);
-    swatches.hidden = tab === 'uploads';
+    swatches.hidden = STAY.has(tab);
     uploadSwatches.hidden = tab !== 'uploads';
+    furnitureSwatches.hidden = tab !== 'furniture';
   }
 
   render();
@@ -174,9 +181,9 @@ export function createHud({
     },
     setSelected(slot: Slot | null) {
       selected = slot;
-      // Jump to the first tab the slot accepts, unless the Uploads tab shows, and scroll it into view where the
-      // tabs scroll (narrow screens).
-      if (slot && tab !== 'uploads') tab = (Object.keys(CATEGORIES) as Category[]).find((category) => accepts(slot, category))!;
+      // Jump to the first tab the slot accepts, unless the Furniture or Uploads tab shows, and scroll it into view
+      // where the tabs scroll (narrow screens).
+      if (slot && !STAY.has(tab)) tab = (Object.keys(CATEGORIES) as Category[]).find((category) => accepts(slot, category))!;
       render();
       const tabs = tabButtons[tab].parentElement!;
       const { offsetLeft, offsetWidth } = tabButtons[tab];
