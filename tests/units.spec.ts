@@ -446,3 +446,80 @@ test('uploads: fillBelowHorizon fills only sky-only images', async ({ page }) =>
   // A little sky just below the middle row doesn't stop the fill.
   expect(r.spillFilled).toBe(true);
 });
+
+test('pieces: the Living room is built from pieces, with lamps and ground', async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate(() => {
+    const built = (window as any).showroom.rooms();
+    const round = (v: { x: number; y: number; z: number }) => [v.x, v.y, v.z].map((n) => Math.round(n * 1000) / 1000);
+    // Meshes straight under the room's group belong to the fixed shell. None of them, and none of their
+    // children, is marked as a piece.
+    const shellMarked = built.group.children.some((child: any) => !built.pieces.some((p: any) => p.group === child) && (child.userData.piece !== undefined || child.parent?.userData.piece !== undefined));
+    const lamp = built.pieces.find((p: any) => p.id === 'floor-lamp');
+    const before = built.lampPositions().map(round);
+    lamp.group.position.x += 1;
+    const after = built.lampPositions().map(round);
+    lamp.group.position.x -= 1;
+    const { x0, x1, z0, z1 } = built.bounds;
+    return {
+      ids: built.pieces.map((p: any) => p.id),
+      marked: built.pieces.every((p: any) => p.group.userData.piece === p.id && p.group.parent === built.group),
+      shellMarked,
+      ground: built.ground.length,
+      groundIsShell: built.ground.every((mesh: any) => mesh.isMesh && mesh.parent === built.group),
+      bounds: [x0, x1, z0, z1].every(Number.isFinite) && x0 < x1 && z0 < z1,
+      homesInside: built.pieces.every((p: any) => p.home.x > x0 && p.home.x < x1 && p.home.z > z0 && p.home.z < z1),
+      lampPieces: built.pieces.filter((p: any) => p.lamp).map((p: any) => p.id),
+      before,
+      after,
+      lampsGetter: built.lamps.length,
+      types: built.types.map((t: any) => t.type),
+      // The potted plant model is a child of the coffee table's group, so it moves with it.
+      plant: built.pieces.find((p: any) => p.id === 'coffee-table').group.children.some((child: any) => !child.isMesh),
+    };
+  });
+  expect(r.ids).toEqual(['sofa', 'armchair', 'coffee-table', 'rug', 'pouf', 'sideboard', 'floor-lamp', 'dining-table', 'chair-1', 'chair-2', 'chair-3', 'chair-4']);
+  expect(r.marked).toBe(true);
+  expect(r.shellMarked).toBe(false);
+  expect(r.ground).toBeGreaterThanOrEqual(1);
+  expect(r.groundIsShell).toBe(true);
+  expect(r.bounds).toBe(true);
+  expect(r.homesInside).toBe(true);
+  expect(r.lampPieces).toEqual(['floor-lamp', 'dining-table']);
+  expect(r.before).toHaveLength(2);
+  expect(r.lampsGetter).toBe(2);
+  // Moving the floor lamp by 1 m on x moves its light by 1 m on x, and leaves the pendant's.
+  const moved = r.after.filter((p: number[]) => !r.before.some((q: number[]) => q.join() === p.join()));
+  expect(moved).toHaveLength(1);
+  expect(r.before.some((q: number[]) => Math.abs(q[0] + 1 - moved[0][0]) < 0.002 && q[1] === moved[0][1] && q[2] === moved[0][2])).toBe(true);
+  expect(r.types).toEqual(['sofa', 'armchair', 'coffee-table', 'rug', 'pouf', 'sideboard', 'floor-lamp', 'dining-table', 'dining-chair']);
+  expect(r.plant).toBe(true);
+});
+
+test('pieces: a type makes a fresh copy of its piece, and the daylight moves its lamp lights', async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate(async () => {
+    const { rooms, scene } = (window as any).showroom;
+    const built = rooms();
+    const chair = built.types.find((t: any) => t.type === 'dining-chair');
+    const copy = await chair.make();
+    const original = built.pieces.find((p: any) => p.id === 'chair-1').group;
+    // The lamp lights are the scene's point lights; their count never changes.
+    const lights = () => scene.children.filter((c: any) => c.isPointLight);
+    return {
+      copyMeshes: copy.children.length,
+      originalMeshes: original.children.length,
+      copyAtOrigin: copy.position.length() === 0 && copy.rotation.y === 0,
+      copyNotInRoom: copy.parent === null,
+      sharesGeometry: copy.children[0].geometry === original.children[0].geometry,
+      lights: lights().length,
+      lightAtLamp: built.lampPositions().every((p: any) => lights().some((l: any) => l.position.distanceTo(p) < 1e-6)),
+    };
+  });
+  expect(r.copyMeshes).toBe(r.originalMeshes);
+  expect(r.copyAtOrigin).toBe(true);
+  expect(r.copyNotInRoom).toBe(true);
+  expect(r.sharesGeometry).toBe(true);
+  expect(r.lights).toBe(4);
+  expect(r.lightAtLamp).toBe(true);
+});

@@ -82,6 +82,14 @@ export function createDaylight(scene: Scene, renderer: WebGLRenderer, reducedMot
   let room: BuiltRoom | null = null;
   const lamps = Array.from({ length: LAMP_POOL }, () => new PointLight('#ffcf8a', 0, 7, 2));
   scene.add(...lamps);
+  let lampCount = 0; // how many of the lamp lights the room uses
+  // Puts the lamp lights at these positions, the centres of the room's lamp shades, and lights that many. Unused
+  // lights stay where they were, at intensity 0, so the number of lights never changes.
+  const placeLamps = (positions: Vector3[], key = room?.key) => {
+    if (positions.length > LAMP_POOL) throw new Error(`The ${key} room has ${positions.length} lamps. LAMP_POOL is ${LAMP_POOL}.`);
+    lamps.forEach((lamp, i) => positions[i] && lamp.position.copy(positions[i]));
+    lampCount = positions.length;
+  };
 
   // The Sky shader draws the sky into a small cube map, the garden's background, and from that into an
   // environment map, which lights the garden. Both are made again only when the sun moves more than 1 degree (4
@@ -180,7 +188,7 @@ export function createDaylight(scene: Scene, renderer: WebGLRenderer, reducedMot
 
     // After sunset the lamps come on and the windows go dark.
     const lampsOn = MathUtils.smoothstep(time, SUNSET - 0.5, SUNSET + 0.5);
-    lamps.forEach((lamp, i) => (lamp.intensity = i < (room?.lamps.length ?? 0) ? room!.lampPower * lampsOn : 0));
+    lamps.forEach((lamp, i) => (lamp.intensity = i < lampCount && room ? room.lampPower * lampsOn : 0));
     if (room) room.shade.emissiveIntensity = 2 * lampsOn;
     stars.material.opacity = MathUtils.smoothstep(time, SUNSET, SUNSET + 1);
     stars.visible = stars.material.opacity > 0;
@@ -247,14 +255,16 @@ export function createDaylight(scene: Scene, renderer: WebGLRenderer, reducedMot
       tween = null;
       setTime(hours);
     },
+    // Moves the lamp lights to these positions, when a lamp piece moves, and lights that many (LAMP_POOL at most).
+    setLamps(positions: Vector3[]) {
+      placeLamps(positions);
+      setTime(time);
+    },
     // Moves the lamps, shadow area, glass and shades to this room, at the current time, and adds or removes the
     // sky, its environment and the stars. Indoors the generated room is the environment.
     setRoom(next: BuiltRoom) {
-      if (next.lamps.length > LAMP_POOL) throw new Error(`The ${next.key} room has ${next.lamps.length} lamps. LAMP_POOL is ${LAMP_POOL}.`);
-      lamps.forEach((lamp, i) => {
-        lamp.position.copy(next.lamps[i] ?? lamp.position);
-        lamp.distance = next.outdoor ? 4 : 7;
-      });
+      placeLamps(next.lampPositions(), next.key);
+      for (const lamp of lamps) lamp.distance = next.outdoor ? 4 : 7;
       if (next.outdoor) {
         scene.add(stars);
       } else {

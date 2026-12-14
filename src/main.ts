@@ -30,7 +30,7 @@ import { commit as record, createHistory, redo as stepForward, undo as stepBack,
 import { createHud, DRAG_TYPE } from './hud';
 import { createPlacements, fallback, inside, surfaceAt, type Placed } from './placement';
 import { accepts, fits, ROOMS, SLOT_NAMES, type RoomKey, type Slot } from './room';
-import { buildRoom, type BuiltRoom } from './rooms/index';
+import { buildRoom, slotMeshes, type BuiltRoom } from './rooms/index';
 import { untextured } from './rooms/parts';
 import { createSnow } from './snow';
 import { fromHash, toHash, type RoomState } from './state';
@@ -149,7 +149,7 @@ if (!gl) {
   const showSelection = () => {
     const model = placements.selected();
     outline.selectedObjects = selected
-      ? active.built.group.children.filter((mesh) => mesh.userData.slot === selected)
+      ? slotMeshes(active.built, selected)
       : model === null ? [] : [active.placed[model].object];
     hud.setModels(modelNames(), model);
   };
@@ -559,7 +559,15 @@ if (!gl) {
   // The Playwright tests read the camera and the room's materials, and switch GTAO off for steady screenshots.
   if (manifest.set === 'fixture') {
     Object.assign(window, {
-      showroom: { camera, gtao, renderer, scene, materials: () => active.built.materials, placed: () => active.placed.map((p) => p.placement) },
+      showroom: {
+        camera,
+        gtao,
+        renderer,
+        scene,
+        materials: () => active.built.materials,
+        placed: () => active.placed.map((p) => p.placement),
+        rooms: () => active.built,
+      },
     });
   }
   composer.addPass(new UnrealBloomPass(new Vector2(), 0.2, 0.4, 0.9));
@@ -690,7 +698,7 @@ if (!gl) {
   // Draws the new maps over the slot inside a sphere that grows from the drop point for 0.6 s (PRD 6.3 step 3).
   const spread = ({ built }: RoomSession, slot: Slot, maps: Texture[], center: Vector3) =>
     new Promise<void>((resolve) => {
-      const meshes = built.group.children.filter((mesh): mesh is Mesh => mesh.userData.slot === slot);
+      const meshes = slotMeshes(built, slot);
       const bounds = new Box3();
       for (const mesh of meshes) bounds.expandByObject(mesh);
       const reach = new Vector3(
@@ -723,21 +731,23 @@ if (!gl) {
           )
           .replace('void main() {', 'void main() {\n  if (distance(vSpreadPosition, spreadCenter) > spreadRadius) discard;');
       };
+      // Each overlay sits beside its mesh, in a piece's group or the room's, with the mesh's own position, turn
+      // and scale (models placed as a surface have them).
       const overlays = meshes.map((mesh) => {
         const overlay = new Mesh(mesh.geometry, material);
-        overlay.applyMatrix4(mesh.matrix); // models placed as a surface keep their own position, turn and scale
+        overlay.applyMatrix4(mesh.matrix);
         overlay.receiveShadow = true;
         overlay.raycast = () => {};
+        mesh.parent!.add(overlay);
         return overlay;
       });
-      built.group.add(...overlays);
 
       const start = performance.now();
       const step = () => {
         const t = Math.min((performance.now() - start) / 600, 1);
         radius.value = reach * (1 - (1 - t) ** 3);
         if (t < 1) return void requestAnimationFrame(step);
-        built.group.remove(...overlays);
+        for (const overlay of overlays) overlay.removeFromParent();
         material.dispose();
         resolve();
       };

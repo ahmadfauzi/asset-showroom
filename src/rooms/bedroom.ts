@@ -54,5 +54,5 @@ export function buildBedroom(ktx2: KTX2Loader): BuiltRoom {
   add(chair('accents', 6), -1.85, 1.15, -Math.PI / 2);
   add(lamp(0.4, 0.09).map(([g, m]) => [g.translate(0, 0.75, 0), m] as Part), -2.75, 0.65);
 
-  return room.finish(5, view([5.5, 5.8, 7], 5, 15));
+  return room.finish(5, view([5.5, 5.8, 7], 5, 15), { x0: -3, x1: 3, z0: -2.5, z1: 2.5 });
 }
