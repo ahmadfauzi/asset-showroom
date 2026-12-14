@@ -1,4 +1,4 @@
-import { MESSAGES, UploadError, type Upload, type UploadFiles, type UploadMeta } from './types';
+import { MESSAGES, UploadError, type Mood, type Upload, type UploadFiles, type UploadMeta } from './types';
 
 let opened: Promise<IDBDatabase> | undefined;
 const open = () => (opened ??= new Promise((resolve, reject) => {
@@ -56,12 +56,16 @@ export async function getFiles(id: string): Promise<UploadFiles | undefined> {
   return files as UploadFiles;
 }
 
-export function setSize(id: string, sizeCm: [number, number]) {
-  return transact('readwrite', (meta) => {
+// Changes fields of an upload's stored data. Does nothing if the upload has been deleted.
+const update = (id: string, change: Partial<UploadMeta>) =>
+  transact('readwrite', (meta) => {
     const get = meta.get(id);
-    get.onsuccess = () => { if (get.result) meta.put({ ...get.result, sizeCm }); };
+    get.onsuccess = () => { if (get.result) meta.put({ ...get.result, ...change }); };
   });
-}
+
+export const setSize = (id: string, sizeCm: [number, number]) => update(id, { sizeCm });
+
+export const setMood = (id: string, mood: Mood) => update(id, { mood });
 
 export function deleteUpload(id: string) {
   return transact('readwrite', (meta, files) => {

@@ -38,15 +38,15 @@
     }
   },
   "textures": [
-    { "slug": "oak-fixture", "name": "Oak Fixture", "category": "wood", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200] },
-    { "slug": "walnut-fixture", "name": "Walnut Fixture", "category": "wood", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200] },
-    { "slug": "concrete-fixture", "name": "Concrete Fixture", "category": "stone", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200] },
-    { "slug": "marble-fixture", "name": "Marble Fixture", "category": "stone", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200] },
-    { "slug": "linen-fixture", "name": "Linen Fixture", "category": "fabric", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [100, 100] },
-    { "slug": "velvet-fixture", "name": "Velvet Fixture", "category": "fabric", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [100, 100] },
-    { "slug": "plaster-fixture", "name": "Plaster Fixture", "category": "wall", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200] },
-    { "slug": "clay-fixture", "name": "Clay Fixture", "category": "wall", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200] },
-    { "slug": "grass-fixture", "name": "Grass Fixture", "category": "ground", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200] },
-    { "slug": "snow-fixture", "name": "Snow Fixture", "category": "ground", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200] }
+    { "slug": "oak-fixture", "name": "Oak Fixture", "category": "wood", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.56, "w": 1, "s": 0.6 } },
+    { "slug": "walnut-fixture", "name": "Walnut Fixture", "category": "wood", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.25, "w": 0.94, "s": 0.6 } },
+    { "slug": "concrete-fixture", "name": "Concrete Fixture", "category": "stone", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.6, "w": 0.53, "s": 0.48 } },
+    { "slug": "marble-fixture", "name": "Marble Fixture", "category": "stone", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.89, "w": 0.59, "s": 0.48 } },
+    { "slug": "linen-fixture", "name": "Linen Fixture", "category": "fabric", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [100, 100], "mood": { "l": 0.82, "w": 0.69, "s": 0.8 } },
+    { "slug": "velvet-fixture", "name": "Velvet Fixture", "category": "fabric", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [100, 100], "mood": { "l": 0.34, "w": 0.09, "s": 0.8 } },
+    { "slug": "plaster-fixture", "name": "Plaster Fixture", "category": "wall", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.92, "w": 0.63, "s": 0.65 } },
+    { "slug": "clay-fixture", "name": "Clay Fixture", "category": "wall", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.53, "w": 1, "s": 0.65 } },
+    { "slug": "grass-fixture", "name": "Grass Fixture", "category": "ground", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.45, "w": 0.79, "s": 0.65 } },
+    { "slug": "snow-fixture", "name": "Snow Fixture", "category": "ground", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.96, "w": 0.46, "s": 0.65 } }
   ]
 }
