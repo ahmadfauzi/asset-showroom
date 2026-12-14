@@ -1,15 +1,17 @@
-import { Group, MathUtils, Plane, Raycaster, Vector3, type Camera } from 'three';
+import { Group, MathUtils, Plane, Raycaster, Vector3, type Camera, type Material, type Object3D, type Ray } from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { holdDrag, keyStep, pointerRay, round, type DragHandlers } from '../placement';
+import { LAMP_POOL } from '../daylight';
+import { holdDrag, inside, keyStep, pieceOf, pointerRay, round, type DragHandlers, type Placed } from '../placement';
 import type { Slot } from '../room';
 import type { BuiltRoom } from '../rooms/index';
 import type { Piece } from '../rooms/parts';
-import { onFloor, type FurnitureState } from './state';
+import { LIMITS_FURNITURE, MESSAGES_FURNITURE, onFloor, unchanged, type FurnitureState } from './state';
 
-// Moving, turning and removing built furniture (PRD 17.3). Loaded with import() on first use, or when a link or an
-// undo step has furniture changes, so it stays out of the start-up JavaScript (PRD 17.9).
+// Moving, turning, removing and adding furniture, and putting it all back (PRD 17.3, 17.4). Loaded with import() on
+// first use, or when a link or an undo step has furniture changes, so it stays out of the start-up JavaScript
+// (PRD 17.9).
 
-type Session = { built: BuiltRoom; furniture: FurnitureState };
+type Session = { built: BuiltRoom; furniture: FurnitureState; placed: Placed[] };
 // Where a piece stands: x and z in metres, turn in degrees from its built turn (a copy's built turn is 0).
 type Spot = { x: number; z: number; turn: number };
 
@@ -28,13 +30,48 @@ export const present = ({ built }: Session) => [...built.pieces.filter((piece) =
 // is none, or if the piece stays on the lawn or the path (a path light) and the ground there is something else.
 const down = new Raycaster();
 const DOWN = new Vector3(0, -1, 0);
-export function groundAt({ built }: Session, x: number, z: number, piece: Piece): number | null {
+export function groundAt({ built }: Pick<Session, 'built'>, x: number, z: number, piece: Pick<Piece, 'ground'>): number | null {
   down.set(new Vector3(x, 50, z), DOWN);
   const hit = down.intersectObjects(built.ground, false)[0];
   if (!hit) return null;
   if (piece.ground === 'lawn-path' && hit.object.userData.slot !== 'ground' && hit.object.userData.slot !== 'path') return null;
   return Math.round(hit.point.y * 1e6) / 1e6 + 0;
 }
+
+// The placed models that stand on one of these pieces: a ray down from just above a model's base meets that piece
+// before anything else. Other placed models are looked through. Find them before the pieces change (PRD 17.3).
+export function standingOn({ built, placed }: Session, ids: ReadonlySet<string>) {
+  if (!ids.size) return [];
+  built.group.updateMatrixWorld(true);
+  return placed.filter(({ object }) => {
+    down.set(new Vector3(object.position.x, object.position.y + 0.05, object.position.z), DOWN);
+    const hit = down.intersectObject(built.group).find((h) => !placed.some((p) => inside(h.object, p.object)));
+    const id = pieceOf(hit?.object ?? null);
+    return id !== null && ids.has(id);
+  });
+}
+
+// Drops placed models to the fixed ground under them, after the pieces they stood on changed. It is part of the
+// change's own undo step, so it doesn't commit. A model with no ground under it stays where it is.
+const ANY = { ground: 'any' } as const;
+export function drop(session: Session, models: Placed[]) {
+  for (const entry of models) {
+    const { x, z } = entry.placement;
+    const y = groundAt(session, x, z, ANY);
+    if (y === null) continue;
+    entry.placement = { ...entry.placement, y: round(y) };
+    entry.object.position.y = entry.placement.y;
+  }
+}
+
+// The lamps in the room now: the fixed shell's shades (the Bathroom's wall lamp) and each present lamp piece.
+// A copy still loading counts, so two quick adds can't go past LAMP_POOL.
+const shellLamps = (object: Object3D, shade: Material): number =>
+  object.userData.piece
+    ? 0
+    : ((object as Object3D & { material?: unknown }).material === shade ? 1 : 0) + object.children.reduce((n, child) => n + shellLamps(child, shade), 0);
+export const lampCount = (session: Session) =>
+  shellLamps(session.built.group, session.built.shade) + present(session).filter((piece) => piece.lamp).length;
 
 export function createFurniture({
   camera,
@@ -43,6 +80,7 @@ export function createFurniture({
   getSession,
   onCommit,
   onSelect,
+  toast,
 }: {
   camera: Camera;
   canvas: HTMLCanvasElement;
@@ -50,6 +88,7 @@ export function createFurniture({
   getSession: () => Session; // the room that shows
   onCommit: () => void;
   onSelect: (id: string | null, slot?: Slot | null) => void; // slot is the surface a click on the piece picked
+  toast: (message: string) => void;
 }) {
   const raycaster = new Raycaster();
 
@@ -73,11 +112,23 @@ export function createFurniture({
     piece.group.rotation.y = piece.home.turn + MathUtils.degToRad(turn);
     return true;
   };
-  // A change to the selected piece: stand it there, keep it in the state and make one undo step.
+  // Where a ray first meets the fixed ground, looking through furniture and models, or null if a wall, a fixed
+  // fitting or nothing is first. Only the fixed shell's own meshes sit straight in the room's group.
+  const groundUnder = ({ built }: Session, ray: Ray) => {
+    raycaster.ray.copy(ray);
+    built.group.updateMatrixWorld(true);
+    const hit = raycaster.intersectObject(built.group).find((h) => h.object.parent === built.group && pieceOf(h.object) === null);
+    return hit && built.ground.includes(hit.object) ? hit.point : null;
+  };
+
+  // A change to the selected piece: stand it there, keep it in the state, drop the models that stood on it and make
+  // one undo step.
   const change = (piece: Piece, spot: Spot) => {
     const session = getSession();
+    const riders = standingOn(session, new Set([piece.id]));
     if (!put(session, piece, spot)) return;
     save(session, piece, spot);
+    drop(session, riders);
     onCommit();
   };
 
@@ -102,6 +153,7 @@ export function createFurniture({
     const slot: Slot | null = ray.intersectObject(piece.group)[0]?.object.userData.slot ?? null;
     const grab = ray.ray.intersectPlane(plane, new Vector3());
     const offset = grab ? piece.group.position.clone().sub(grab) : new Vector3();
+    const riders = standingOn(session, new Set([piece.id]));
     return {
       move(moved) {
         const at = pointerRay(raycaster, camera, canvas, moved).ray.intersectPlane(plane, new Vector3());
@@ -114,12 +166,13 @@ export function createFurniture({
         if (!dragging) return select(piece.id, slot);
         if (spot === start) return;
         save(session, piece, spot);
+        drop(session, riders);
         onCommit();
       },
     };
   };
 
-  return {
+  const api = {
     pieces: () => present(getSession()),
     select,
     selected: () => chosen,
@@ -148,6 +201,7 @@ export function createFurniture({
       const session = getSession();
       const piece = selectedPiece();
       if (!piece) return;
+      const riders = standingOn(session, new Set([piece.id]));
       const list = copiesOf(session.built);
       const i = list.indexOf(piece);
       if (i >= 0) {
@@ -158,6 +212,7 @@ export function createFurniture({
         delete session.furniture.moved[piece.id];
       }
       session.built.group.remove(piece.group);
+      drop(session, riders);
       select(null);
       onCommit();
     },
@@ -206,5 +261,65 @@ export function createFurniture({
       if (chosen !== null && !present(session).some((piece) => piece.id === chosen)) select(null);
       return Promise.all(loads);
     },
+    // Adds a piece of a type from the Furniture tab (PRD 17.4). If a built piece of that type was removed, it comes
+    // back at its built place and turn instead, and doesn't count toward the 10 added copies. A copy stands where the
+    // ray first meets the fixed ground (the drop point, or the middle of the view), or at the middle of the floor if
+    // that is a wall, the sky, off the floor box or ground the piece can't stand on. Furniture in the way doesn't
+    // count. The piece is selected, as one undo step. Settles when a new copy is in.
+    add(type: string, ray: Ray | null): Promise<unknown> {
+      const session = getSession();
+      const { built, furniture: state } = session;
+      const kind = built.types.find((t) => t.type === type);
+      const like = built.pieces.find((p) => p.type === type);
+      if (!kind || !like) return Promise.resolve();
+      const back = built.pieces.find((p) => p.type === type && state.removed.includes(p.id));
+      const refused =
+        !back && state.added.length >= LIMITS_FURNITURE.added
+          ? MESSAGES_FURNITURE.cap
+          : kind.lamp && lampCount(session) >= LAMP_POOL
+            ? MESSAGES_FURNITURE.lamps
+            : null;
+      if (refused) {
+        toast(refused);
+        return Promise.resolve();
+      }
+      if (back) {
+        state.removed = state.removed.filter((id) => id !== back.id);
+        delete state.moved[back.id];
+        void api.apply(session, state);
+        select(back.id);
+        onCommit();
+        return Promise.resolve();
+      }
+      const at = ray && groundUnder(session, ray);
+      const middle = at && { x: round(at.x), z: round(at.z) };
+      const spot =
+        middle && onFloor(built.bounds, middle.x, middle.z) && groundAt(session, middle.x, middle.z, like) !== null
+          ? middle
+          : { x: round(built.floorCentre.x), z: round(built.floorCentre.z) };
+      state.added.push({ type, ...spot, turn: 0 });
+      const count = state.added.length;
+      const loaded = api.apply(session, state);
+      // An entry with no ground under it is dropped by apply. The floor centre always has ground.
+      if (state.added.length === count) select(copiesOf(built)[count - 1].id);
+      onCommit();
+      return loaded;
+    },
+    // Puts every built piece back at its built place and turn, puts back every removed one and takes out every
+    // added copy, as one undo step (PRD 17.4). Placed models that stood on a piece that moved or went drop to the
+    // ground.
+    reset(): void {
+      const session = getSession();
+      const { built, furniture: state } = session;
+      if (unchanged(state)) return;
+      const riders = standingOn(session, new Set([...Object.keys(state.moved), ...copiesOf(built).map((copy) => copy.id)]));
+      state.moved = {};
+      state.removed = [];
+      state.added = [];
+      void api.apply(session, state);
+      drop(session, riders);
+      onCommit();
+    },
   };
+  return api;
 }

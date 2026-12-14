@@ -15,6 +15,7 @@ import {
   Vector3,
   WebGLRenderer,
   type Object3D,
+  type Ray,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
@@ -28,7 +29,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import manifest from '@manifest';
 import { createDaylight, DEFAULT_TIME } from './daylight';
 import type { createFurniture } from './furniture/edit';
-import { emptyFurniture, unchanged, type FurnitureState } from './furniture/state';
+import { emptyFurniture, FURNITURE_DRAG_TYPE, unchanged, type FurnitureState } from './furniture/state';
+import type { createFurnitureTab } from './furniture/tab';
+import type { renderThumb } from './furniture/thumbs';
 import { commit as record, createHistory, redo as stepForward, undo as stepBack, type History } from './history';
 import { createHud, DRAG_TYPE } from './hud';
 import { createPlacements, endDrag, fallback, holdDrag, inside, pieceOf, surfaceAt, type DragHandlers, type Placed } from './placement';
@@ -160,12 +163,55 @@ if (!gl) {
             }
             showSelection();
           },
+          toast: (message) => toolbar.toast(message),
         })),
       (error) => {
         editLoad = null; // the next use tries again
         throw error;
       },
     ));
+  // The Furniture tab (PRD 17.4) loads the first time it opens, with the editing code and the thumbnail maker.
+  type FurnitureTab = { tab: ReturnType<typeof createFurnitureTab>; renderThumb: typeof renderThumb };
+  let tabLoad: Promise<FurnitureTab> | null = null;
+  const furnitureTab = () =>
+    (tabLoad ??= Promise.all([import('./furniture/tab'), import('./furniture/thumbs'), editing()]).then(
+      ([{ createFurnitureTab }, { renderThumb }]) => ({
+        tab: createFurnitureTab({
+          // The middle of the view, or the middle of the floor (PRD 17.4).
+          onAdd: (type) => addPiece(type, aim(0, 0).ray.clone()),
+          onReset: () => furniture?.reset(),
+        }),
+        renderThumb,
+      }),
+      (error) => {
+        tabLoad = null; // the next opening tries again
+        throw error;
+      },
+    ));
+  // Fills the tab with the room's own types. Each thumbnail shows once it is made, if the room still shows.
+  const showTypes = () =>
+    furnitureTab().then(
+      ({ tab, renderThumb }) => {
+        const session = active;
+        tab.setTypes(session.built.types.map(({ type, name, lamp }) => ({ type, name, lamp })));
+        for (const type of session.built.types) {
+          renderThumb(renderer, type).then(
+            (url) => session === active && tab.setThumb(type.type, url),
+            (error) => console.warn(error),
+          );
+        }
+      },
+      (error) => console.error(error),
+    );
+  // Adds a piece of a type where the ray meets the fixed ground (PRD 17.4). The lamp lights follow once the copy
+  // is in.
+  const addPiece = (type: string, ray: Ray) => {
+    const session = active;
+    editing().then(
+      (edit) => session === active && edit.add(type, ray).then(() => lampsChanged(session)),
+      (error) => console.error(error),
+    );
+  };
   // The lamp lights follow the room's lamps as pieces move, go or come back. The number of lights stays the same.
   const lampsChanged = (session: RoomSession) => session === active && daylight.setLamps(session.built.lampPositions());
   // Makes a room's furniture match its state, at once if the editing code is in. Settles when added copies are in.
@@ -237,6 +283,7 @@ if (!gl) {
     onRoom: (key) => void showRoom(key),
     onModel: (index) => placements.select(index),
     onPiece: (id) => void editing().then((edit) => edit.select(id)),
+    onTab: (tab) => tab === 'furniture' && void showTypes(),
   });
 
   const raycaster = new Raycaster();
@@ -357,12 +404,14 @@ if (!gl) {
   // A model swatch dropped on the room places that model.
   canvas.addEventListener('dragover', (event) => {
     const types = event.dataTransfer?.types ?? [];
-    if (types.includes(DRAG_TYPE) || types.includes(MODEL_DRAG_TYPE)) event.preventDefault();
+    if (types.includes(DRAG_TYPE) || types.includes(MODEL_DRAG_TYPE) || types.includes(FURNITURE_DRAG_TYPE)) event.preventDefault();
   });
   canvas.addEventListener('drop', (event) => {
     event.preventDefault();
     const model = event.dataTransfer?.getData(MODEL_DRAG_TYPE);
     if (model) return placeModel(model, rayAt(event));
+    const piece = event.dataTransfer?.getData(FURNITURE_DRAG_TYPE);
+    if (piece) return addPiece(piece, rayAt(event).ray.clone());
     const texture = findTexture(event.dataTransfer?.getData(DRAG_TYPE) ?? '');
     const hit = hitAt(event);
     const slot: Slot | undefined = hit?.object.userData.slot;
@@ -681,6 +730,9 @@ if (!gl) {
         furniture: () => active.furniture,
         committed: () => active.history.committed,
         pieces: () => active.built.pieces.map((p) => ({ id: p.id, x: p.group.position.x, z: p.group.position.z, y: p.group.position.y, turn: p.group.rotation.y })),
+        // The pieces in the room now, added copies included, with their types.
+        present: () =>
+          presentPieces().map((p) => ({ id: p.id, type: p.type, x: p.group.position.x, z: p.group.position.z, y: p.group.position.y, turn: p.group.rotation.y })),
         steps: () => active.history.past.length,
         controls,
         pieceAt: (x: number, y: number) => pieceOf(hitAt({ clientX: x, clientY: y } as MouseEvent)?.object ?? null),

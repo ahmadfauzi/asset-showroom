@@ -26,3 +26,6 @@ export const MESSAGES_FURNITURE = {
   cap: 'This room has 10 added pieces. Remove one first.',
   lamps: 'This room has 4 lamps. Remove one first.',
 };
+
+// A piece type to add travels in the drag data under this type (PRD 17.4).
+export const FURNITURE_DRAG_TYPE = 'text/x-asset-showroom-piece';
