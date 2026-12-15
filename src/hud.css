@@ -904,6 +904,78 @@ button svg {
   color: var(--ink);
 }
 
+/* The mood meter, under the toolbar (PRD 17.6): three tiles with a percentage and a bar, then the sentence. The
+   winning mood's bar is the accent, the others stay quiet. */
+#mood {
+  width: 240px;
+  padding: 12px 12px 13px;
+}
+
+#mood .tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+#mood .tile {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+#mood .name {
+  color: var(--ink-3);
+  font-size: 12px;
+  transition: color var(--fast) var(--ease);
+}
+
+#mood .value {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+#mood .bar {
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 999px;
+  background: rgb(255 250 240 / 0.1);
+  overflow: hidden;
+}
+
+#mood .bar span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink-3);
+  transition: width 0.6s var(--ease);
+}
+
+#mood .tile[aria-current='true'] :is(.name, .value) {
+  color: var(--ink);
+}
+
+#mood .tile[aria-current='true'] .bar span {
+  background: var(--accent);
+}
+
+#mood-sentence {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+#mood-sentence:empty {
+  display: none;
+}
+
 /* / hides the interface. It fades out, then leaves the page so it can't be clicked or tabbed to. */
 :is(#side, #right, #tray) {
   transition:
@@ -977,6 +1049,37 @@ body.hud-hidden :is(#side, #right, #tray, #tooltip, #model-bar) {
 
   #toast {
     top: calc(24px + 2 * var(--bar));
+  }
+
+  /* The meter shrinks to the winning mood and its percentage, a small chip under the rooms on the right. The other
+     tiles, the bars and the sentence hide (PRD 17.6). */
+  #mood {
+    position: fixed;
+    top: calc(24px + 2 * var(--bar));
+    right: 8px;
+    width: auto;
+    padding: 6px 12px;
+    border-radius: 999px;
+  }
+
+  #mood .tiles {
+    display: block;
+  }
+
+  #mood .tile:not([aria-current='true']),
+  #mood .bar,
+  #mood-sentence {
+    display: none;
+  }
+
+  #mood .tile {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  #mood .value {
+    font-size: 13px;
   }
 
   #tray {

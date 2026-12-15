@@ -93,6 +93,26 @@
         <span class="sep" aria-hidden="true"></span>
         <button type="button" data-action="help" title="Help (?)" aria-keyshortcuts="?">Help</button>
       </nav>
+      <section id="mood" class="panel">
+        <div class="tiles" role="group" aria-label="Mood">
+          <div id="mood-cozy" class="tile" role="meter" aria-label="Cozy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="name">Cozy</span>
+            <span class="value">–</span>
+            <span class="bar" aria-hidden="true"><span></span></span>
+          </div>
+          <div id="mood-bright" class="tile" role="meter" aria-label="Bright" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="name">Bright</span>
+            <span class="value">–</span>
+            <span class="bar" aria-hidden="true"><span></span></span>
+          </div>
+          <div id="mood-moody" class="tile" role="meter" aria-label="Moody" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="name">Moody</span>
+            <span class="value">–</span>
+            <span class="bar" aria-hidden="true"><span></span></span>
+          </div>
+        </div>
+        <p id="mood-sentence" role="status" aria-live="polite" aria-atomic="true"></p>
+      </section>
       <section id="daylight" class="panel" aria-label="Daylight">
         <div class="time">
           <div class="clock">12:00</div>
@@ -116,6 +136,8 @@
       <p>Upload a .zip with a texture, a model or an HDRI from the toolbar, or drop it on the page. Uploads stay in this browser only. Safari can clear them after 7 days without a visit. Textures fit any surface. Drag a model into the room, then drag it to move it. Select it to turn or remove it, or use the arrow keys, Q, E and Delete. HDRIs work as the Garden sky.</p>
       <h3>Change the light</h3>
       <p>Use the presets or the slider to change the time of day. The lamps come on after sunset. On a small screen, the slider is in the tray.</p>
+      <h3>Mood</h3>
+      <p>The meter under the toolbar shows how cozy, bright or moody the room reads, from its textures, the time of day and the lamps, and names the surfaces that count most. It is a rule of thumb, not a measurement. On a small screen it shows only the strongest mood.</p>
       <h3>Make it snow</h3>
       <p>In the Garden, press Snow to turn snow on or off. Undo turns it back.</p>
       <h3>Move around</h3>

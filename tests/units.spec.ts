@@ -952,3 +952,37 @@ test('mood: removing a piece changes the area weights', async ({ page }) => {
   expect(Object.keys(r.back).sort()).toEqual(Object.keys(r.all).sort());
   for (const slot of Object.keys(r.all)) expect(r.back[slot], slot).toBeCloseTo(r.all[slot], 9);
 });
+
+// Task 8: the meter's surface list (PRD 17.6). Pure, so these run in Node too.
+test('mood: a placeholder colour gives its own lightness, warmth and softness', async () => {
+  const m = await import('../src/mood.ts');
+  expect(m.moodOfColour('#ffffff', 1)).toEqual({ l: 1, w: 0.5, s: 0.75 });
+  expect(m.moodOfColour('#000000', 0)).toEqual({ l: 0, w: 0.5, s: 0.25 });
+  // Warm and cool: (R − B) / 128 is clamped to 0 to 1 after adding 0.5.
+  expect(m.moodOfColour('#ff0000', 0.8)).toEqual({ l: 0.21, w: 1, s: 0.65 });
+  expect(m.moodOfColour('#0000ff', 0.8)).toEqual({ l: 0.07, w: 0, s: 0.65 });
+  // The Living room floor's placeholder, #b89b7a: R 184, G 155, B 122.
+  expect(m.moodOfColour('#b89b7a', 0.8)).toEqual({ l: 0.62, w: 0.98, s: 0.65 });
+  // A bad colour reads as mid grey, not NaN.
+  expect(Object.values(m.moodOfColour('nope', 0.8)).every(Number.isFinite)).toBe(true);
+});
+
+test('mood: the surface list uses the texture, the placeholder while it loads, and neutral for an upload with no values', async () => {
+  const m = await import('../src/mood.ts');
+  const placeholder = { l: 0.6, w: 0.9, s: 0.65 };
+  const list = m.roomSurfaces([
+    { slot: 'floor', slotName: 'Floor', area: 20, shown: { name: 'Oak', mood: { l: 0.56, w: 1, s: 0.6 }, ready: true }, placeholder },
+    { slot: 'walls', slotName: 'Walls', area: 30, shown: { name: 'Plaster', mood: { l: 0.92, w: 0.63, s: 0.65 }, ready: false }, placeholder },
+    { slot: 'rugs', slotName: 'Rugs', area: 5, shown: { name: 'texture-metal', mood: undefined, ready: true }, placeholder },
+    { slot: 'ground', slotName: 'Ground', area: undefined, shown: undefined, placeholder },
+  ]);
+  expect(list).toEqual([
+    { slot: 'floor', slotName: 'Floor', textureName: 'Oak', area: 20, l: 0.56, w: 1, s: 0.6 },
+    { slot: 'walls', slotName: 'Walls', textureName: 'Plaster', area: 30, ...placeholder },
+    { slot: 'rugs', slotName: 'Rugs', textureName: 'texture-metal', area: 5, l: 0.5, w: 0.5, s: 0.5 },
+    { slot: 'ground', slotName: 'Ground', textureName: m.PLAIN_NAME, area: 0, ...placeholder },
+  ]);
+  const reading = m.read(list, { d: 0.5, lamps: 0, hdri: false, hours: 12 });
+  expect(reading.cozy + reading.bright + reading.moody).toBe(100);
+  expect(reading.sentence).not.toMatch(/NaN|undefined/);
+});

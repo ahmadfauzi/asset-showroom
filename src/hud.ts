@@ -1,6 +1,7 @@
 import '@fontsource-variable/inter/wght.css';
 import './hud.css';
 import manifest, { type TextureInfo } from '@manifest';
+import type { MoodName, Reading } from './mood';
 import { accepts, PLACEHOLDER, ROOMS, SLOT_NAMES, type RoomKey, type Slot } from './room';
 import type { AnyTexture } from './uploads/types';
 
@@ -168,6 +169,15 @@ export function createHud({
 
   render();
 
+  // The mood meter (PRD 17.6): three tiles and a sentence. The sentence is set with textContent, since it holds
+  // texture names from uploads.
+  const MOODS: MoodName[] = ['cozy', 'bright', 'moody'];
+  const tiles = MOODS.map((mood) => {
+    const tile = document.getElementById(`mood-${mood}`)!;
+    return { mood, tile, value: tile.querySelector<HTMLElement>('.value')!, bar: tile.querySelector<HTMLElement>('.bar span')! };
+  });
+  const sentence = document.getElementById('mood-sentence')!;
+
   return {
     // Settles when each thumbnail has loaded or failed.
     thumbnails: swatchButtons.map(({ image }) => image.decode()),
@@ -178,6 +188,21 @@ export function createHud({
       swatch.ring.hidden = fraction === null;
       swatch.button.setAttribute('aria-busy', String(fraction !== null));
       if (fraction !== null) swatch.ring.style.setProperty('--progress', String(fraction));
+    },
+    // Shows a mood reading, or empties the meter for null. The winner's tile is marked with aria-current.
+    setMood(reading: Reading | null) {
+      for (const { mood, tile, value, bar } of tiles) {
+        const points = reading ? reading[mood] : 0;
+        value.textContent = reading ? `${points}%` : '–';
+        bar.style.width = `${points}%`;
+        tile.setAttribute('aria-valuenow', String(points));
+        tile.setAttribute('aria-valuetext', `${points}%`);
+        if (reading?.winner === mood) tile.setAttribute('aria-current', 'true');
+        else tile.removeAttribute('aria-current');
+      }
+      // Only a new sentence is set, so the polite announcement isn't repeated for the same words.
+      const words = reading?.sentence ?? '';
+      if (sentence.textContent !== words) sentence.textContent = words;
     },
     setSelected(slot: Slot | null) {
       selected = slot;
