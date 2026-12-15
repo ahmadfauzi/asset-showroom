@@ -823,3 +823,132 @@ test('pieces: the Garden is built from pieces, with rocks, path lights and the t
   expect(r.places.find((p) => p.id === 'table-set')!.y).toBeCloseTo(0.18, 6);
   expect(r.slots['table-set']).toEqual(['cushions']);
 });
+
+// Task 7: the mood maths (PRD 17.6). src/mood.ts is pure, so these run in Node with no browser.
+test('mood values: the app and the script agree on category bases', async () => {
+  const script = await import('../scripts/mood-values.mjs');
+  const app = await import('../src/mood.ts');
+  expect(app.CATEGORY_SOFTNESS).toEqual(script.CATEGORY_SOFTNESS);
+  expect(app.WARMTH_DIVISOR).toBe(script.WARMTH_DIVISOR);
+});
+
+const surface = (slot: string, area: number, l: number, w: number, s: number, textureName = `${slot} tex`) => ({ slot, slotName: slot, textureName, area, l, w, s });
+const light = (d: number, lamps: number, hours: number, hdri = false) => ({ d, lamps, hdri, hours });
+
+test('mood: a known room gives known scores that add up to 100', async () => {
+  const m = await import('../src/mood.ts');
+  const room = [surface('floor', 10, 0.8, 0.4, 0.3), surface('walls', 20, 0.9, 0.5, 0.5)];
+  const dark = [surface('floor', 10, 0.1, 0.8, 0.9), surface('walls', 20, 0.15, 0.7, 0.6)];
+  const day = m.read(room, light(1, 0, 12));
+  const night = m.read(dark, light(0, 1, 21));
+  expect(day.winner).toBe('bright');
+  expect(night.winner).toBe('moody');
+  // By hand from PRD 17.6: L = 0.8667, W = 0.4667, S = 0.4333, D = 1, lamps 0.
+  // Bright 0.8667, Cozy 0.4667 × 0.4333 × 0.3 = 0.0607, Moody 0. With EPS: 0.8867, 0.0807, 0.02, total 0.9873.
+  expect([day.cozy, day.bright, day.moody]).toEqual([8, 90, 2]);
+  const sums = [m.read(room, light(0.37, 0, 17)), m.read(dark, light(0.5, 0, 10)), day, night].map((x) => x.cozy + x.bright + x.moody);
+  expect(sums).toEqual([100, 100, 100, 100]);
+  expect(day.sentence).toMatch(/midday sun\. It reads bright\.$/);
+  expect(night.sentence).toMatch(/lamplight\. It reads moody\.$/);
+  // An empty room, a surface with no area, and a value that isn't a number all stay finite and add up to 100.
+  for (const odd of [m.read([], light(1, 0, 12)), m.read([surface('floor', 0, 0.5, 0.5, 0.5), surface('walls', 5, Number.NaN, 0.5, 0.5)], light(0.5, 0.5, 19))]) {
+    expect([odd.cozy, odd.bright, odd.moody].every(Number.isFinite)).toBe(true);
+    expect(odd.cozy + odd.bright + odd.moody).toBe(100);
+    expect(odd.sentence).not.toMatch(/NaN|undefined/);
+  }
+  expect(m.read([], light(1, 0, 12)).sentence).toBe('It reads bright.');
+});
+
+test('mood: sentence names the two biggest pushes, skips small surfaces, adds the runner-up', async () => {
+  const m = await import('../src/mood.ts');
+  // 50%, 47% and 3% of the area. Cozy and Bright come out 3 points apart, so the runner-up is named.
+  const close = m.read(
+    [
+      surface('Upholstery', 50, 0.6, 0.8, 0.6, 'Bouclé, Bubbly Rows'),
+      surface('Floor', 47, 0.6, 0.8, 0.6, 'Ash Wood Board'),
+      surface('Rugs', 3, 0.6, 1, 1, 'Tiny Rug'),
+    ],
+    light(0.5, 0, 12),
+  );
+  expect(close.winner).toBe('cozy');
+  expect(close.runnerUp).toBe('bright');
+  expect(close.cozy - close.bright).toBeLessThanOrEqual(m.CLOSE_POINTS);
+  expect(close.sentence).toBe('Bouclé, Bubbly Rows on the Upholstery and Ash Wood Board on the Floor, in midday sun. It reads cozy, with some bright.');
+
+  // The push is the area share times the winning mood's term, so a smaller, darker surface can come first for Moody.
+  const moody = m.read([surface('Walls', 60, 0.5, 0.5, 0.5, 'Grey'), surface('Floor', 40, 0.05, 0.5, 0.5, 'Slate')], light(0, 1, 21));
+  expect(moody.sentence).toBe('Slate on the Floor and Grey on the Walls, in lamplight. It reads moody.');
+
+  // A surface under 5% is never named, so this room names one. Far apart moods add no runner-up.
+  const one = m.read([surface('Floor', 96, 0.9, 0.5, 0.5, 'Chalk'), surface('Accents', 4, 1, 0.5, 0.5, 'White')], light(1, 0, 8));
+  expect(one.runnerUp).toBeNull();
+  expect(one.sentence).toBe('Chalk on the Floor, in morning light. It reads bright.');
+
+  // The light words, and an HDRI sky.
+  const words = [9.99, 10, 15.99, 16, 19.99, 20, 22].map((hours) => m.read([surface('Floor', 1, 0.5, 0.5, 0.5, 'Oak')], light(0.5, 0, hours)).sentence.match(/, in (.*?)\. It reads/)![1]);
+  expect(words).toEqual(['morning light', 'midday sun', 'midday sun', 'golden-hour light', 'golden-hour light', 'lamplight', 'lamplight']);
+  expect(m.read([surface('Ground', 1, 0.5, 0.5, 0.5, 'Grass')], light(0.5, 0, 21, true)).sentence).toMatch(/^Grass on the Ground, in the sky's light\./);
+
+  // Names are returned as given. The meter sets them with textContent (PRD 17.6).
+  expect(m.read([surface('Floor', 1, 0.9, 0.5, 0.5, '<b>oak</b>.zip')], light(1, 0, 12)).sentence).toBe('<b>oak</b>.zip on the Floor, in midday sun. It reads bright.');
+});
+
+test('mood: sun strength and HDRI strength', async () => {
+  const m = await import('../src/mood.ts');
+  expect(m.sunStrength(0)).toBe(0);
+  expect(m.sunStrength(Math.PI / 2)).toBe(1);
+  expect(m.sunStrength(Math.PI / 6)).toBeCloseTo(0.5, 10);
+  expect(m.sunStrength(-0.3)).toBe(0);
+  expect(m.hdriStrength({ direction: [0, 0.5, 0.87], color: [1, 1, 1] } as never)).toBe(0.5);
+  expect(m.hdriStrength({ direction: [0.6, 0.8, 0], color: [1, 1, 1] } as never)).toBe(0.8);
+  expect(m.hdriStrength(null)).toBe(0.5);
+});
+
+test('mood: removing a piece changes the area weights', async ({ page }) => {
+  await openRoom(page, 'living');
+  const r = await page.evaluate(async () => {
+    const { surfaceAreas } = await import('/src/areas.ts');
+    type Node = { userData: Record<string, unknown>; children: Node[]; position: { x: number }; add(o: Node): void; remove(o: Node): void; clone(): Node };
+    const built = (window as unknown as {
+      showroom: { rooms: () => { group: Node; pieces: { id: string; group: Node }[]; types: { type: string; make(id: string): Promise<Node> }[] } };
+    }).showroom.rooms();
+    const areas = () => surfaceAreas(built.group as never) as Record<string, number>;
+    const all = areas();
+    const sofa = built.pieces.find((p) => p.id === 'sofa')!.group;
+    const cached = !!sofa.userData.areas;
+    // Moving a piece keeps its areas.
+    sofa.position.x += 0.5;
+    const moved = areas();
+    sofa.position.x -= 0.5;
+    // An added copy counts.
+    const copy = await built.types.find((t) => t.type === 'chair')!.make('chair+1');
+    built.group.add(copy);
+    const withCopy = areas();
+    const chairOnly = surfaceAreas(copy as never) as Record<string, number>;
+    built.group.remove(copy);
+    // The sofa, the armchair and the four chairs hold all the Upholstery.
+    const upholstered = built.pieces.filter((p) => ['sofa', 'armchair', 'chair-1', 'chair-2', 'chair-3', 'chair-4'].includes(p.id)).map((p) => p.group);
+    for (const group of upholstered) built.group.remove(group);
+    const without = areas();
+    // A placed model has no surface slot, so it adds nothing.
+    const model = sofa.children[0].clone();
+    delete model.userData.slot;
+    built.group.add(model);
+    const withModel = areas();
+    built.group.remove(model);
+    for (const group of upholstered) built.group.add(group);
+    return { all, cached, moved, withCopy, chairOnly, without, withModel, back: areas() };
+  });
+  expect(r.all.upholstery).toBeGreaterThan(0);
+  expect(r.all.floor).toBeGreaterThan(30); // the 7 × 5 m floor's top, at least
+  expect(r.cached).toBe(true);
+  expect(r.moved).toEqual(r.all);
+  expect(r.chairOnly.upholstery).toBeGreaterThan(0);
+  expect(r.withCopy.upholstery).toBeCloseTo(r.all.upholstery + r.chairOnly.upholstery, 6);
+  expect(r.without.upholstery ?? 0).toBe(0);
+  expect(r.without.floor).toBeCloseTo(r.all.floor, 6);
+  expect(r.withModel).toEqual(r.without);
+  // Put back, in another order among the room's children, so the sums may differ in the last bits.
+  expect(Object.keys(r.back).sort()).toEqual(Object.keys(r.all).sort());
+  for (const slot of Object.keys(r.all)) expect(r.back[slot], slot).toBeCloseTo(r.all[slot], 9);
+});

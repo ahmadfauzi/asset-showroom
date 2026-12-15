@@ -20,6 +20,7 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { hdriStrength, sunStrength } from './mood';
 import type { BuiltRoom } from './rooms/index';
 import type { SkySun } from './uploads/types';
 
@@ -61,6 +62,16 @@ function makeStars() {
   const geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3));
   return new Points(geometry, new PointsMaterial({ size: 2, sizeAttenuation: false, transparent: true, depthWrite: false }));
 }
+
+// How far through the day the time is (0 at sunrise, 1 at sunset), and the drawn sun's elevation in radians then.
+// It rises to 60 degrees and is 0 before sunrise and after sunset.
+const dayPart = (hours: number) => (hours - SUNRISE) / (SUNSET - SUNRISE);
+const sunElevation = (hours: number) => {
+  const day = dayPart(hours);
+  return day > 0 && day < 1 ? Math.sin(Math.PI * day) * MathUtils.degToRad(60) : 0;
+};
+// The lamps come on around sunset: 0 before 19:30, 1 after 20:30.
+const lampsOnAt = (hours: number) => MathUtils.smoothstep(hours, SUNSET - 0.5, SUNSET + 0.5);
 
 const format = (hours: number) => {
   const minutes = Math.round(hours * 60);
@@ -151,8 +162,8 @@ export function createDaylight(scene: Scene, renderer: WebGLRenderer, reducedMot
     }
 
     // The sun rises on the right (+x), is highest over the open front (+z) at 13:00 and sets on the left.
-    const day = (time - SUNRISE) / (SUNSET - SUNRISE);
-    const elevation = day > 0 && day < 1 ? Math.sin(Math.PI * day) * MathUtils.degToRad(60) : 0;
+    const day = dayPart(time);
+    const elevation = sunElevation(time);
     const azimuth = MathUtils.degToRad(75) * (1 - 2 * MathUtils.clamp(day, 0, 1));
     sun.position
       .set(Math.sin(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.cos(azimuth) * Math.cos(elevation))
@@ -186,7 +197,7 @@ export function createDaylight(scene: Scene, renderer: WebGLRenderer, reducedMot
     }
 
     // After sunset the lamps come on and the windows go dark.
-    const lampsOn = MathUtils.smoothstep(time, SUNSET - 0.5, SUNSET + 0.5);
+    const lampsOn = lampsOnAt(time);
     lamps.forEach((lamp, i) => (lamp.intensity = room && i < lampCount ? room.lampPower * lampsOn : 0));
     if (room) room.shade.emissiveIntensity = 2 * lampsOn;
     stars.material.opacity = MathUtils.smoothstep(time, SUNSET, SUNSET + 1);
@@ -324,6 +335,11 @@ export function createDaylight(scene: Scene, renderer: WebGLRenderer, reducedMot
     },
     setSkyTurn,
     skyTurn: () => turn,
+    // Daylight for the mood meter (PRD 17.6), 0 to 1: the drawn sun's strength now, or under an HDRI its stored
+    // sun's (0.5 when that is below the horizon).
+    sunHeight: () => (hdri ? hdriStrength(hdri.sun) : sunStrength(sunElevation(time))),
+    // The lamps for the mood meter, 0 to 1: how far on they are now. 0 under an HDRI, where the lamps are off.
+    lampFactor: () => (hdri ? 0 : lampsOnAt(time)),
     // Call once per frame.
     update() {
       if (environmentDirty) {
