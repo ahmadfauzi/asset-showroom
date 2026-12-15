@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
     <title>Asset Showroom</title>
+    <!-- No icon yet. An empty one stops the browser asking for /favicon.ico, which 404s and fails the tests' console check. -->
+    <link rel="icon" href="data:," />
     <style>
       /* Colour and motion tokens. They live here so the loader and tooltip have them before hud.css loads.
          main.ts reads --accent for the selection outline in the room. */
