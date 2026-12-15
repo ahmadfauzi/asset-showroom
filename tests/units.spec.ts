@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { zipSync } from 'three/examples/jsm/libs/fflate.module.js';
@@ -295,6 +297,98 @@ test('uploads: a GL normal map wins over a DirectX one, and a dx word flips gree
   }, zips));
   expect(Math.abs(greens[0] - 200)).toBeLessThanOrEqual(2); // the GL map, not flipped
   expect(Math.abs(greens[1] - 205)).toBeLessThanOrEqual(2); // the DX map, flipped from 50
+});
+
+test('mood values: a flat colour gives known values', async () => {
+  const { moodValues, moodFromMeans, CATEGORY_SOFTNESS } = await import('../scripts/mood-values.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'mood-'));
+  try {
+    const png = async (name: string, background: string) => {
+      const file = join(dir, `${name}.png`);
+      await sharp({ create: { width: 128, height: 128, channels: 3, background } }).png().toFile(file);
+      return file;
+    };
+    const rough = await png('rough', '#808080');
+    // #c86432 on wood: the PRD 17.6 formulas, rounded to 2 decimals.
+    const l = (0.2126 * 200 + 0.7152 * 100 + 0.0722 * 50) / 255;
+    const s = 0.5 * (128 / 255) + 0.5 * 0.5;
+    expect(await moodValues(await png('warm', '#c86432'), rough, 'wood')).toEqual({ l: Math.round(l * 100) / 100, w: 1, s: Math.round(s * 100) / 100 });
+    expect((await moodValues(await png('cold', '#3264c8'), rough, 'wood')).w).toBe(0); // blue over red
+    expect((await moodValues(await png('grey', '#808080'), rough, 'wood')).w).toBe(0.5);
+    // A little warmer than grey: 0.5 + 32 / 128.
+    expect((await moodValues(await png('tan', '#a08080'), rough, 'wood')).w).toBe(0.75);
+    // Softness follows the category, and no roughness map counts as mid-grey.
+    expect((await moodValues(await png('white', '#ffffff'), null, 'fabric')).s).toBe(Math.round((0.5 * (128 / 255) + 0.45) * 100) / 100);
+    expect((await moodValues(rough, await png('smooth', '#000000'), 'stone')).s).toBe(0.13); // 0.125 rounds up
+    expect(CATEGORY_SOFTNESS).toEqual({ fabric: 0.9, wall: 0.6, ground: 0.6, wood: 0.5, stone: 0.25 });
+    await expect(moodValues(rough, rough, 'metal')).rejects.toThrow('Unknown category');
+
+    // The fixture set's stored values are the ones make-fixtures.mjs works out from its flat colours (roughness #b3b3b3).
+    const fixture = JSON.parse(readFileSync('src/textures/fixture.json', 'utf8'));
+    const colours: Record<string, string> = JSON.parse(
+      `{${readFileSync('scripts/make-fixtures.mjs', 'utf8').match(/const COLOURS = \{([^}]*)\}/)![1].replace(/'/g, '"').replace(/,\s*$/, '')}}`,
+    );
+    for (const { slug, category, mood } of fixture.textures) {
+      const hex = colours[slug].slice(1);
+      const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      expect(mood, slug).toEqual(moodFromMeans(rgb, 0xb3, CATEGORY_SOFTNESS[category as keyof typeof CATEGORY_SOFTNESS]));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('uploads: a texture upload stores its mood values', async ({ page }) => {
+  const zip = (name: string) => [...readFileSync(`tests/fixtures/uploads/${name}`)];
+  const r = await run(page, async () => {}).then(() => page.evaluate(async ([metal, gloss]) => {
+    const p = await import('/src/uploads/process.ts');
+    const process = (bytes: number[], name: string) => p.processZip(new File([new Uint8Array(bytes)], name), null as never, () => {}, () => {});
+    return { metal: (await process(metal, 'metal.zip')).mood, gloss: (await process(gloss, 'gloss.zip')).mood };
+  }, [zip('texture-metal.zip'), zip('texture-gloss.zip')]));
+  // Upload softness: half the mean roughness plus half of 0.5, as there is no category.
+  const expected = (r: number, g: number, b: number, roughness: number) => ({
+    l: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255,
+    w: Math.min(1, Math.max(0, 0.5 + (r - b) / 128)),
+    s: 0.5 * (roughness / 255) + 0.25,
+  });
+  const near = (mood: { l: number; w: number; s: number } | undefined, want: ReturnType<typeof expected>) => {
+    expect(mood).toBeDefined();
+    for (const key of ['l', 'w', 's'] as const) {
+      expect(Math.abs(mood![key] - want[key]), key).toBeLessThanOrEqual(0.03);
+      expect(Math.round(mood![key] * 100) / 100, `${key} has two decimals`).toBe(mood![key]);
+    }
+  };
+  near(r.metal, expected(200, 100, 50, 64)); // colour #c86432, roughness #404040
+  near(r.gloss, expected(90, 60, 40, 255 - 192)); // colour #5a3c28, gloss #c0c0c0
+});
+
+test('uploads: an upload without mood values is backfilled', async ({ page }) => {
+  const metal = [...readFileSync('tests/fixtures/uploads/texture-metal.zip')];
+  const r = await run(page, async () => {}).then(() => page.evaluate(async (bytes) => {
+    const p = await import('/src/uploads/process.ts');
+    const s = await import('/src/uploads/store.ts');
+    const { createLibrary } = await import('/src/uploads/library.ts');
+    const upload = await p.processZip(new File([new Uint8Array(bytes)], 'old.zip'), null as never, () => {}, () => {});
+    const { mood: worked, ...before } = upload; // as saved by v3
+    await s.putUpload({ ...before, id: 'u-0000000b' });
+    const library = await createLibrary();
+    const first = library.mood('u-0000000b');
+    const id = await new Promise<string>((resolve) => library.onMood(resolve));
+    return { first, id, after: library.mood('u-0000000b'), worked };
+  }, metal));
+  expect(r.first).toEqual({ l: 0.5, w: 0.5, s: 0.5 });
+  expect(r.id).toBe('u-0000000b');
+  // Worked out again from the stored WebP maps, so within a step of rounding of the values at upload.
+  for (const key of ['l', 'w', 's'] as const) expect(Math.abs(r.after[key] - r.worked![key]), key).toBeLessThanOrEqual(0.02);
+  // Kept in the store, so a new visit has them at once.
+  const stored = await run(page, async () => {
+    const s = await import('/src/uploads/store.ts');
+    const { createLibrary } = await import('/src/uploads/library.ts');
+    const library = await createLibrary();
+    return { meta: (await s.listUploads()).find((m) => m.id === 'u-0000000b')?.mood, library: library.mood('u-0000000b') };
+  });
+  expect(stored.meta).toEqual(r.after);
+  expect(stored.library).toEqual(r.after);
 });
 
 // The model tests need the app's renderer, which the app puts on window.showroom with the fixture set.

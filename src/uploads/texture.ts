@@ -1,5 +1,6 @@
 import { MESSAGES, mapRole, words, type MapRole } from './detect';
-import { UploadError, type TextureFiles } from './types';
+import { moodOf } from './mood';
+import { UploadError, type Mood, type TextureFiles } from './types';
 
 const COLOR_MAX = 2048;
 const NORMAL_MAX = 1024;
@@ -37,7 +38,7 @@ const grey = (bitmap: ImageBitmap | undefined, width: number, height: number) =>
 // and Poly Haven's `nor_dx`.
 const directX = (name: string) => words(name).some((word) => word.endsWith('dx'));
 
-export async function processTexture(files: Record<string, Uint8Array>): Promise<{ files: TextureFiles; thumb: Blob }> {
+export async function processTexture(files: Record<string, Uint8Array>): Promise<{ files: TextureFiles; thumb: Blob; mood: Mood }> {
   // If several files share a role, the biggest file wins. A normal map that isn't DirectX wins over one that is.
   const picked = new Map<MapRole, string>();
   for (const [name, bytes] of Object.entries(files)) {
@@ -99,5 +100,6 @@ export async function processTexture(files: Record<string, Uint8Array>): Promise
   return {
     files: { color: await encodeImage(color.canvas, 0.9), normal: await encodeImage(normal, 1), orm: await encodeImage(orm, 1) },
     thumb: await encodeImage(thumb, 0.9),
+    mood: moodOf(color.canvas, orm),
   };
 }

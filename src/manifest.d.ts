@@ -6,6 +6,7 @@ declare module '@manifest' {
     category: 'wood' | 'stone' | 'fabric' | 'wall' | 'ground';
     poliigonUrl: string;
     sizeCm: [number, number];
+    mood: { l: number; w: number; s: number }; // lightness, warmth and softness, 0 to 1 (PRD 17.6)
   };
   const manifest: {
     set: 'free' | 'premium' | 'fixture';

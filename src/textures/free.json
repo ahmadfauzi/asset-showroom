@@ -42,35 +42,64 @@
       "name": "Ash Wood Board",
       "category": "wood",
       "poliigonUrl": "https://www.poliigon.com/texture/ash-wood-board-texture-light-beige/4186",
-      "sizeCm": [250, 250]
+      "sizeCm": [250, 250],
+      "mood": { "l": 0.71, "w": 0.95, "s": 0.45 }
     },
     {
       "slug": "ivory-ceramic-tile",
       "name": "Ivory Ceramic Tile",
       "category": "stone",
       "poliigonUrl": "https://www.poliigon.com/texture/square-ceramic-glossy-tile-texture-ivory/6956",
-      "sizeCm": [250, 250]
+      "sizeCm": [250, 250],
+      "mood": { "l": 0.75, "w": 0.58, "s": 0.19 }
     },
     {
       "slug": "denali-quartzite",
       "name": "Denali Quartzite",
       "category": "stone",
       "poliigonUrl": "https://www.poliigon.com/texture/denali-polished-quartzite-stone-texture-gray/8060",
-      "sizeCm": [250, 250]
+      "sizeCm": [250, 250],
+      "mood": { "l": 0.68, "w": 0.59, "s": 0.2 }
     },
     {
       "slug": "painted-plaster",
       "name": "Painted Plaster",
       "category": "wall",
       "poliigonUrl": "https://www.poliigon.com/texture/plain-painted-plaster-texture-white/7664",
-      "sizeCm": [30, 30]
+      "sizeCm": [30, 30],
+      "mood": { "l": 0.87, "w": 0.5, "s": 0.52 }
     },
     {
       "slug": "boucle-bubbly-rows",
       "name": "Bouclé, Bubbly Rows",
       "category": "fabric",
       "poliigonUrl": "https://www.poliigon.com/texture/bubbly-rows-boucle-fabric-texture/7827",
-      "sizeCm": [30, 30]
+      "sizeCm": [30, 30],
+      "mood": { "l": 0.66, "w": 0.72, "s": 0.87 }
+    },
+    {
+      "slug": "concrete-wall-stones",
+      "name": "Concrete Block Wall",
+      "category": "stone",
+      "poliigonUrl": "https://www.poliigon.com/texture/old-chiseled-concrete-block-wall-texture/10394",
+      "sizeCm": [250, 250],
+      "mood": { "l": 0.45, "w": 0.66, "s": 0.56 }
+    },
+    {
+      "slug": "concrete-worn",
+      "name": "Microcement, Cool Grey",
+      "category": "wall",
+      "poliigonUrl": "https://www.poliigon.com/texture/smooth-troweled-microcement-texture-cool-grey/8690",
+      "sizeCm": [250, 250],
+      "mood": { "l": 0.78, "w": 0.54, "s": 0.74 }
+    },
+    {
+      "slug": "wood-exterior",
+      "name": "Dirty Wood Panel",
+      "category": "wood",
+      "poliigonUrl": "https://www.poliigon.com/texture/dirty-wood-panel-wall-texture/10650",
+      "sizeCm": [250, 250],
+      "mood": { "l": 0.32, "w": 0.9, "s": 0.66 }
     }
   ]
 }

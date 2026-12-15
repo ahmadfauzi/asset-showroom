@@ -4,7 +4,7 @@ import { processHdri } from './hdri';
 import { processModel } from './model';
 import { newId } from './store';
 import { processTexture } from './texture';
-import { UploadError, type SkySun, type Upload, type UploadFiles } from './types';
+import { UploadError, type Mood, type SkySun, type Upload, type UploadFiles } from './types';
 import { listZip, readZip } from './zip';
 
 // Decoders and canvases report running out of memory in these ways.
@@ -36,7 +36,7 @@ export async function processZip(
       .filter((name) => name === main || (!name.endsWith('/') && !baseName(name).toLowerCase().includes('preview') && wanted(name)));
     const unpacked = await readZip(data, names);
     onProgress(0.3);
-    let files: UploadFiles, thumb: Blob, sun: SkySun = null;
+    let files: UploadFiles, thumb: Blob, sun: SkySun = null, mood: Mood | undefined;
     if (kind === 'hdri') {
       ({ files, thumb, sun } = await processHdri(main, unpacked[main]));
     } else if (kind === 'model') {
@@ -44,7 +44,7 @@ export async function processZip(
       if (model.resized) notice("This model's size looked wrong, so it's now 1 m tall.");
       ({ files, thumb } = model);
     } else {
-      ({ files, thumb } = await processTexture(unpacked));
+      ({ files, thumb, mood } = await processTexture(unpacked));
     }
     onProgress(1);
 
@@ -55,7 +55,7 @@ export async function processZip(
       created: Date.now(),
       bytes: thumb.size + Object.values(files).reduce((sum, blob: Blob) => sum + blob.size, 0),
       thumb,
-      ...(kind === 'texture' && { sizeCm: [100, 100] as [number, number] }),
+      ...(kind === 'texture' && { sizeCm: [100, 100] as [number, number], mood }),
       ...(kind === 'hdri' && { sun }),
       files,
     };

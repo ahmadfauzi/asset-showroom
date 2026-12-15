@@ -1,11 +1,13 @@
 // Builds KTX2 maps and a thumbnail for each texture in a set. See docs/PRD.md section 7.3.
 // Usage: npm run textures -- <free|premium|fixture> [slug]
 // With a slug, only that texture is built and the slot checks are skipped.
+// Each built texture's mood values (PRD 17.6) are written into the set's manifest.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { moodValues, writeMoods } from './mood-values.mjs';
 
 const MAPS = {
   color: /BaseColor|_COL_/,
@@ -64,7 +66,7 @@ for (const texture of textures) {
     if (file) maps[name] = join(dir, file);
   }
   for (const name of REQUIRED) if (!maps[name]) errors.push(`${texture.slug}: no ${name} map in ${dir}`);
-  jobs.push({ slug: texture.slug, maps });
+  jobs.push({ slug: texture.slug, category: texture.category, maps });
 }
 
 if (errors.length) fail(`Texture build failed:\n${errors.map((e) => `- ${e}`).join('\n')}`);
@@ -90,7 +92,7 @@ const writePng = ({ data, info }, file) =>
 const encode = (input, output, args) =>
   execFileSync(toktx, ['--t2', '--genmipmap', ...args, output, input], { stdio: 'inherit' });
 
-for (const { slug, maps } of jobs) {
+for (const { slug, category, maps } of jobs) {
   console.log(`Building ${set}/${slug}`);
   const out = join('textures-built', set, slug);
   const tmp = mkdtempSync(join(tmpdir(), 'textures-'));
@@ -128,4 +130,6 @@ for (const { slug, maps } of jobs) {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+  // Written after each texture, so a later failure keeps the ones already built.
+  writeMoods(`src/textures/${set}.json`, { [slug]: await moodValues(maps.color, maps.roughness, category) });
 }

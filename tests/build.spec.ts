@@ -41,6 +41,53 @@ test('the texture script lists every problem and stops', () => {
   }
 });
 
+test('build: every texture in every set has mood values', () => {
+  for (const set of ['free', 'fixture', 'premium']) {
+    const manifest = JSON.parse(readFileSync(join(root, `src/textures/${set}.json`), 'utf8'));
+    for (const { slug, mood } of manifest.textures) {
+      expect(Object.keys(mood ?? {}), `${set}/${slug}`).toEqual(['l', 'w', 's']);
+      for (const value of Object.values(mood) as number[]) {
+        expect(value >= 0 && value <= 1 && Math.round(value * 100) / 100 === value, `${set}/${slug}: ${value}`).toBe(true);
+      }
+    }
+  }
+});
+
+test('mood values are written into a manifest, keeping the rest of it and its layout', async () => {
+  const { writeMoods } = await import('../scripts/mood-values.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'texture-mood-'));
+  try {
+    // The hand-written free manifest comes back byte for byte when no mood changes.
+    const free = readFileSync(join(root, 'src/textures/free.json'), 'utf8');
+    writeFileSync(join(dir, 'free.json'), free);
+    writeMoods(join(dir, 'free.json'), {});
+    expect(readFileSync(join(dir, 'free.json'), 'utf8')).toBe(free);
+
+    const manifest = {
+      set: 'fixture',
+      defaults: { living: { floor: 'oak' } },
+      textures: [
+        { slug: 'oak', name: 'Oak', category: 'wood', poliigonUrl: 'https://www.poliigon.com/', sizeCm: [200, 200] },
+        { slug: 'other', name: 'Other', category: 'stone', poliigonUrl: 'https://www.poliigon.com/', mood: { l: 0.1, w: 0.2, s: 0.3 }, sizeCm: [100, 100] },
+      ],
+    };
+    writeFileSync(join(dir, 'fixture.json'), JSON.stringify(manifest));
+    writeMoods(join(dir, 'fixture.json'), { oak: { l: 0.46, w: 1, s: 0.5 }, other: { l: 0.9, w: 0.5, s: 0.4 }, ghost: { l: 0, w: 0, s: 0 } });
+    const text = readFileSync(join(dir, 'fixture.json'), 'utf8');
+    const written = JSON.parse(text);
+    expect(written.textures[0]).toEqual({ ...manifest.textures[0], mood: { l: 0.46, w: 1, s: 0.5 } });
+    // A new mood goes last. A changed one stays where it was.
+    expect(Object.keys(written.textures[0])).toEqual(['slug', 'name', 'category', 'poliigonUrl', 'sizeCm', 'mood']);
+    expect(Object.keys(written.textures[1])).toEqual(['slug', 'name', 'category', 'poliigonUrl', 'mood', 'sizeCm']);
+    expect(written.textures[1].mood).toEqual({ l: 0.9, w: 0.5, s: 0.4 });
+    expect(written.textures).toHaveLength(2); // a slug that isn't in the set adds nothing
+    expect(written.defaults).toEqual(manifest.defaults);
+    expect(text).toContain('"mood": { "l": 0.46, "w": 1, "s": 0.5 }');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the texture script rejects an unknown set', () => {
   const run = spawnSync('node', ['scripts/build-textures.mjs', 'gold'], { cwd: root, encoding: 'utf8' });
   expect(run.status).toBe(1);
@@ -119,7 +166,8 @@ test.describe('set isolation', () => {
     // so Vite's build manifest says which chunk holds it. src/furniture/state.ts is data for the share link, so it is
     // in start-up on purpose. The Furniture tab and its thumbnails load when the tab first opens.
     const built: Record<string, { file: string; isDynamicEntry?: boolean }> = JSON.parse(readFileSync(join(outDir, '.vite/manifest.json'), 'utf8'));
-    for (const source of ['src/furniture/edit.ts', 'src/furniture/tab.ts', 'src/furniture/thumbs.ts']) {
+    // The mood values of older uploads are worked out after start (PRD 17.6).
+    for (const source of ['src/furniture/edit.ts', 'src/furniture/tab.ts', 'src/furniture/thumbs.ts', 'src/uploads/mood.ts']) {
       const chunk = built[source];
       expect(chunk?.isDynamicEntry, `${source} is loaded with import()`).toBe(true);
       expect(files).not.toContain(chunk.file);
