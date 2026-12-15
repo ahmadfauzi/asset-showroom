@@ -985,7 +985,7 @@ Undo compares link strings (`src/history.ts`), so every undo step must be in the
 | `concrete-worn` | 8690, Smooth Troweled Microcement Texture, Cool Grey | `https://www.poliigon.com/texture/smooth-troweled-microcement-texture-cool-grey/8690` | 250 × 250 cm | Free | wall |
 | `wood-exterior` | 10650, Dirty Wood Panel Wall Texture | `https://www.poliigon.com/texture/dirty-wood-panel-wall-texture/10650` | 250 × 250 cm | Premium | wood |
 
-- Two of the three are labelled Premium on Poliigon, and the free set is meant to hold free assets (decision 13). Ahmad decides whether they go in the free set, wait for the premium set, or are swapped for free textures.
+- Two of the three are labelled Premium on Poliigon, and the free set is meant to hold free assets (decision 13). Ahmad decided on 14 Dec 2026 that all three go in the free set. Their display names are Concrete Block Wall, Microcement, Cool Grey and Dirty Wood Panel.
 - `npm run textures -- free` still stops at the set check because `garden/ground` has no default (15.5). The new textures are built one at a time with `npm run textures -- free <slug>`, which skips the set check.
 
 ### 17.11 Testing
@@ -1031,7 +1031,7 @@ Manual: the open device checks from v3 (16.15) and the v4 checks, on the same de
 
 | Question | Owner |
 | --- | --- |
-| The 3 new textures in 17.10: are the names and categories right? Two (10394 and 10650) are labelled Premium on Poliigon. Do they go in the free set, wait for the premium set, or get swapped for free ones? | Ahmad |
+| The 3 new textures in 17.10: are the names and categories right? Two (10394 and 10650) are labelled Premium on Poliigon. Do they go in the free set, wait for the premium set, or get swapped for free ones? Answered 14 Dec 2026: all three go in the free set. | Ahmad |
 | Free grass and snow textures, so the free set has a `garden/ground` default (15.15) | Ahmad |
 | The free set has one fabric, so recipes can't change upholstery. Add one or two more free fabrics? | Ahmad |
 | The device checks still open from v3 (16.15): 10 orchids on the Windows laptop, Edge, Firefox, Safari and one phone. Do them together with the v4 checks in 17.11 | Ahmad |

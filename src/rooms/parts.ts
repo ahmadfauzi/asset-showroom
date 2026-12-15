@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshStandardMaterial, Vector2, Vector3 } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshStandardMaterial, Vector2, Vector3, type Object3D } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -228,16 +228,34 @@ export const view = ([x, y, z]: [number, number, number], minDistance: number, m
 // A surface before it has a texture: its placeholder colour, fairly rough, not metal.
 export const untextured = (slot: Slot) => ({ color: PLACEHOLDER[slot], roughness: 0.8, metalness: 0 });
 
+export type Bounds = { x0: number; x1: number; z0: number; z1: number };
+// A Poly Haven model that moves with a piece, in the piece's own frame.
+export type ModelSpec = { id: string; x: number; y: number; z: number; rotY?: number; scale?: number; slot?: Slot };
+// A built piece of furniture (PRD 17.3). home is where and how it was built. A lamp has a shade.
+export type Piece = {
+  id: string;
+  type: string;
+  name: string;
+  group: Group;
+  home: { x: number; z: number; turn: number };
+  ground: 'any' | 'lawn-path';
+  lamp: boolean;
+};
+export type PieceType = { type: string; name: string; lamp: boolean; make(id: string): Promise<Group> };
+
 // Starts a room: one placeholder-coloured material per surface the room has, a group, and add() to place parts.
 export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
   const materials: Partial<Record<Slot, MeshStandardMaterial>> = {};
   for (const slot of ROOMS[key].slots as Slot[]) materials[slot] = new MeshStandardMaterial(untextured(slot));
   const group = new Group();
+  const pieces: Piece[] = [];
+  const types = new Map<string, PieceType>();
+  const ground: Object3D[] = [];
 
-  // Turns the parts by rotY, moves them to (x, z) and adds them as meshes. Slot meshes get userData.slot.
+  // Turns the parts by rotY, moves them to (x, z) and makes them meshes. Slot meshes get userData.slot.
   // Window glass and the shower screen don't cast shadows, so sunlight comes through them.
-  const add = (parts: Part[], x = 0, z = 0, rotY = 0) => {
-    for (const [geometry, material] of parts) {
+  const meshes = (parts: Part[], x: number, z: number, rotY: number) =>
+    parts.map(([geometry, material]) => {
       geometry.rotateY(rotY).translate(x, 0, z);
       metreUVs(geometry);
       const surface = typeof material === 'string' ? materials[material] : material;
@@ -246,13 +264,25 @@ export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
       if (typeof material === 'string') mesh.userData.slot = material;
       mesh.castShadow = material !== glass && material !== screenGlass;
       mesh.receiveShadow = true;
+      return mesh;
+    });
+
+  const add = (parts: Part[], x = 0, z = 0, rotY = 0) => {
+    for (const mesh of meshes(parts, x, z, rotY)) group.add(mesh);
+  };
+
+  // As add, for the fixed ground pieces stand on: floor, lawn, deck, step and path slabs.
+  const fixedGround = (parts: Part[], x = 0, z = 0) => {
+    for (const mesh of meshes(parts, x, z, 0)) {
       group.add(mesh);
+      ground.push(mesh);
     }
   };
 
-  // Puts a Poly Haven model with the middle of its base at (x, y, z). A model that fails to load is left out.
+  // Puts a Poly Haven model with the middle of its base at (x, y, z) in parent (the room's group or a piece's).
+  // A model that fails to load is left out.
   // A model given a slot, such as a rock, becomes that surface: its meshes take the slot's material with
-  // triplanar mapping, and move up to be children of the group, as the code-built surfaces are.
+  // triplanar mapping, and move up to be children of parent, as the code-built surfaces are.
   // A mirror's materials go in mirrors, so the daylight can give them the room's reflection at full strength.
   const loading: Promise<void>[] = [];
   const failed: string[] = [];
@@ -263,45 +293,104 @@ export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
     y: number,
     z: number,
     { rotY = 0, scale = 1, slot, mirror = false }: { rotY?: number; scale?: number; slot?: Slot; mirror?: boolean } = {},
+    parent: Object3D = group,
   ) => {
-    loading.push(
-      loadModel(id, ktx2)
-        .then((model) => {
-          model.position.set(x, y, z);
-          model.rotation.y = rotY;
-          model.scale.setScalar(scale);
-          if (mirror) model.traverse((object) => (object as Mesh).isMesh && mirrors.push((object as Mesh).material as MeshStandardMaterial));
-          if (!slot) return void group.add(model);
-          const surface = materials[slot];
-          if (!surface) throw new Error(`The ${key} room has no ${slot} surface.`);
-          triplanar(surface);
-          model.updateMatrixWorld(true);
-          const meshes: Mesh[] = [];
-          model.traverse((object) => (object as Mesh).isMesh && meshes.push(object as Mesh));
-          for (const mesh of meshes) {
-            group.attach(mesh);
-            mesh.material = surface;
-            mesh.userData.slot = slot;
-          }
-        })
-        .catch((error) => {
-          console.warn(error);
-          failed.push(id);
-        }),
-    );
+    const loaded = loadModel(id, ktx2)
+      .then((model) => {
+        model.position.set(x, y, z);
+        model.rotation.y = rotY;
+        model.scale.setScalar(scale);
+        if (mirror) model.traverse((object) => (object as Mesh).isMesh && mirrors.push((object as Mesh).material as MeshStandardMaterial));
+        if (!slot) return void parent.add(model);
+        const surface = materials[slot];
+        if (!surface) throw new Error(`The ${key} room has no ${slot} surface.`);
+        triplanar(surface);
+        // In parent first, so attach() keeps the model's place in a piece that is not at the origin.
+        parent.add(model);
+        parent.updateMatrixWorld(true);
+        const meshes: Mesh[] = [];
+        model.traverse((object) => (object as Mesh).isMesh && meshes.push(object as Mesh));
+        for (const mesh of meshes) {
+          parent.attach(mesh);
+          mesh.material = surface;
+          mesh.userData.slot = slot;
+        }
+        parent.remove(model);
+      })
+      .catch((error) => {
+        console.warn(error);
+        failed.push(id);
+      });
+    loading.push(loaded);
+    return loaded;
+  };
+
+  // A piece of furniture with its own group at (x, y, z), turned by rotY, holding its meshes and models (PRD 17.3).
+  // y is the height of the fixed ground it is built on (the Garden's deck). The parts keep their room heights.
+  // The UVs are made in metres from the room position, as add() makes them, and then the geometry moves back to
+  // the piece's own frame. So every texture lands exactly where add() would put it.
+  const piece = (
+    id: string,
+    type: string,
+    name: string,
+    parts: Part[],
+    x = 0,
+    z = 0,
+    rotY = 0,
+    { ground: stands = 'any', models = [], y = 0 }: { ground?: Piece['ground']; models?: ModelSpec[]; y?: number } = {},
+  ): Piece => {
+    const holder = new Group();
+    holder.position.set(x, y, z);
+    holder.rotation.y = rotY;
+    holder.userData.piece = id;
+    for (const mesh of meshes(parts, x, z, rotY)) {
+      mesh.geometry.translate(-x, -y, -z).rotateY(-rotY);
+      holder.add(mesh);
+    }
+    group.add(holder);
+    const ready = Promise.all(models.map(({ id, x, y, z, ...options }) => place(id, x, y, z, options, holder)));
+    const lamp = parts.some(([, material]) => material === shade);
+    const made: Piece = { id, type, name, group: holder, home: { x, z, turn: rotY }, ground: stands, lamp };
+    pieces.push(made);
+    if (!types.has(type)) {
+      // A copy at the origin, unturned, with its own id. It shares the geometry and materials. A texture spread
+      // in the piece just then has overlays in it for 0.6 s (main.ts), which the copy leaves out.
+      const make = (copyId: string) =>
+        ready.then(() => {
+          const copy = holder.clone();
+          for (const child of copy.children.filter((c) => c.userData.overlay)) copy.remove(child);
+          copy.position.set(0, 0, 0);
+          copy.rotation.set(0, 0, 0);
+          copy.userData.piece = copyId;
+          return copy;
+        });
+      types.set(type, { type, name, lamp, make });
+    }
+    return made;
+  };
+
+  // The world centre of every lamp shade in the room as it is now, pieces included.
+  const lampPositions = () => {
+    group.updateMatrixWorld(true);
+    const positions: Vector3[] = [];
+    group.traverse((object) => {
+      if ((object as Mesh).material === shade) positions.push(new Box3().setFromObject(object).getCenter(new Vector3()));
+    });
+    return positions;
   };
 
   // Lamp lights go at the centre of each shade, at lampPower. Path lights sit low, so outdoors they are dimmer.
-  // Call finish() after the last place().
-  const finish = (extent: number, view: BuiltRoom['view'], outdoor = false, lampPower = outdoor ? 3 : 8): BuiltRoom => ({
+  // bounds is the room's floor box (the Garden's lawn). Call finish() after the last place().
+  const finish = (extent: number, view: BuiltRoom['view'], bounds: Bounds, outdoor = false, lampPower = outdoor ? 3 : 8): BuiltRoom => ({
     key,
     group,
     materials,
     glass: outdoor ? null : glass,
     shade,
-    lamps: (group.children as Mesh[])
-      .filter((mesh) => mesh.material === shade)
-      .map((mesh) => new Box3().setFromObject(mesh).getCenter(new Vector3())),
+    get lamps() {
+      return lampPositions();
+    },
+    lampPositions,
     lampPower,
     mirrors,
     outdoor,
@@ -310,7 +399,11 @@ export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
     // Every room's floor, and the Garden's lawn, is centred on x = z = 0 with its top at y = 0.
     floorCentre: new Vector3(),
     models: Promise.all(loading).then(() => failed),
+    pieces,
+    types: [...types.values()],
+    bounds,
+    ground,
   });
 
-  return { add, place, finish };
+  return { add, fixedGround, piece, place, finish };
 }

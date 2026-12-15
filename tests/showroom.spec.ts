@@ -12,7 +12,8 @@ const open = async (page: Page, hash = '') => {
   return errors;
 };
 const hash = (page: Page) => page.evaluate(() => decodeURIComponent(location.hash));
-const slot = (page: Page, name: string) => page.locator('.slot', { hasText: name });
+// A surface button. Piece buttons such as "Floor lamp" are left out.
+const slot = (page: Page, name: string) => page.locator('.slot:not(.piece)', { hasText: name });
 const tab = (page: Page, name: string) => page.locator('#tabs button', { hasText: name });
 const clock = (page: Page) => page.locator('#daylight .clock');
 const room = (page: Page, name: string) => page.locator('#rooms button', { hasText: name });
@@ -146,11 +147,16 @@ test('keys from PRD 6.10', async ({ page }) => {
   const cameraPosition = () =>
     page.evaluate(() => (window as unknown as { showroom: { camera: { position: object } } }).showroom.camera.position);
   const start = await cameraPosition();
-  const canvas = page.locator('#scene');
-  const box = (await canvas.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Pressing on a piece of furniture drags it (PRD 17.3), so the drag starts on the feature wall.
+  const wall = await page.evaluate(() => {
+    const { camera } = (window as any).showroom;
+    camera.updateMatrixWorld();
+    const point = camera.position.clone().set(0, 2.3, -2.5).project(camera);
+    return { x: ((point.x + 1) / 2) * innerWidth, y: ((1 - point.y) / 2) * innerHeight };
+  });
+  await page.mouse.move(wall.x, wall.y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 - 200, box.y + box.height / 2 - 100, { steps: 5 });
+  await page.mouse.move(wall.x - 200, wall.y + 100, { steps: 5 });
   await page.mouse.up();
   await expect.poll(cameraPosition).not.toEqual(start);
   await page.keyboard.press('r');
@@ -175,6 +181,19 @@ test('a v2 link opens its room and time', async ({ page }) => {
   await expect(clock(page)).toHaveText('08:00');
   await slot(page, 'Bedding').click();
   await expect(page.locator('#card .name')).toHaveText('Velvet Fixture');
+});
+
+test('a link keeps its furniture keys and drops the ones the room does not have', async ({ page }) => {
+  const errors = await open(page, '#v=2&room=bedroom&f=rug,0.50,-0.60,90&f=sofa,0,0,0&fr=dresser&fa=nightstand,1,1,0&fa=nightstand,9,0,0&t=8');
+  expect(await hash(page)).toContain('&f=rug,0.50,-0.60,90&fr=dresser&fa=nightstand,1.00,1.00,0&t=8');
+  expect(await hash(page)).not.toContain('sofa');
+  // The committed undo state holds a copy, so a later change to the room's furniture can't change it.
+  const shared = await page.evaluate(() => {
+    const showroom = (window as any).showroom;
+    return showroom.furniture() === showroom.committed().furniture;
+  });
+  expect(shared).toBe(false);
+  expect(errors).toEqual([]);
 });
 
 test('each room keeps its own textures, time and undo', async ({ page }) => {
@@ -353,6 +372,10 @@ test('every HUD button has an accessible name', async ({ page }) => {
   const unnamed = await page.locator('button:visible').evaluateAll((buttons) =>
     buttons.filter((b) => !(b.getAttribute('aria-label') || b.textContent?.trim())).length);
   expect(unnamed).toBe(0);
+  // With a piece selected, its bar shows and is named for a piece.
+  await page.locator('#slot-list .slot.piece', { hasText: 'Pouf' }).click();
+  await expect(page.locator('#model-bar')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Selected piece' })).toBeVisible();
 });
 
 for (const key of ['living', 'bedroom', 'bathroom', 'garden']) {

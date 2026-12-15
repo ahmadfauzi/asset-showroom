@@ -51,7 +51,7 @@ button svg {
 }
 
 /* Items inside a scrolling list get the ring on the inside, so the list doesn't clip it. */
-:is(.slot, .swatch, #tabs button):focus-visible {
+:is(.slot, .swatch, #tabs button, #furniture-swatches .reset):focus-visible {
   outline-offset: -2px;
 }
 
@@ -63,7 +63,7 @@ button svg {
   box-shadow: var(--shadow);
 }
 
-:is(#slots, #swatches, #upload-swatches, #help) {
+:is(#slots, #swatches, #furniture-swatches, #upload-swatches, #help) {
   scrollbar-width: thin;
   scrollbar-color: rgb(255 250 240 / 0.2) transparent;
 }
@@ -172,8 +172,8 @@ button svg {
     0 0 0 3.5px var(--accent);
 }
 
-/* A placed model has a round mark where a surface shows its texture. */
-.slot.model .thumb {
+/* A placed model or a piece of furniture has a round mark where a surface shows its texture. */
+.slot:is(.model, .piece) .thumb {
   border-radius: 50%;
   background: var(--line-strong);
 }
@@ -533,7 +533,7 @@ button svg {
   font-size: 12.5px;
 }
 
-:is(#swatches, #upload-swatches) {
+:is(#swatches, #furniture-swatches, #upload-swatches) {
   display: flex;
   gap: 4px;
   margin-top: 6px;
@@ -646,6 +646,37 @@ button svg {
   padding: 0 10px;
   font-size: 12.5px;
   color: var(--ink-3);
+}
+
+/* Furniture tab (PRD 17.4): "Put furniture back" first, then a swatch per piece type. A grey square stands in
+   for a thumbnail until it is rendered. */
+#furniture-swatches .reset {
+  flex: none;
+  align-self: center;
+  width: 82px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px rgb(255 250 240 / 0.12);
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+#furniture-swatches .reset:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.swatch .blank {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 5px;
+  border-radius: 8px;
+  background: rgb(255 250 240 / 0.06);
 }
 
 /* Uploads tab (PRD 16.6): a kind icon on the thumbnail, a Delete button in its corner, and a card while an

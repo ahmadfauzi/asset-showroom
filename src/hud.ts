@@ -6,9 +6,11 @@ import type { AnyTexture } from './uploads/types';
 
 export const CATEGORIES = { wood: 'Wood', stone: 'Stone and tiles', fabric: 'Fabric and leather', wall: 'Wall finishes', ground: 'Ground' };
 type Category = TextureInfo['category'];
-// The Uploads tab comes last (PRD 16.6).
-const TABS = { ...CATEGORIES, uploads: 'Uploads' };
-type Tab = keyof typeof TABS;
+// Furniture comes before Uploads, which comes last (PRD 16.6, 17.4).
+const TABS = { ...CATEGORIES, furniture: 'Furniture', uploads: 'Uploads' };
+export type Tab = keyof typeof TABS;
+// Tabs that keep showing when a surface is selected, and are never dimmed.
+const STAY = new Set<Tab>(['furniture', 'uploads']);
 
 // The texture to drag onto a surface travels in the drag data under this type.
 export const DRAG_TYPE = 'text/x-asset-showroom-texture';
@@ -29,12 +31,16 @@ export function createHud({
   onSize,
   onRoom,
   onModel,
+  onPiece,
+  onTab,
 }: {
   onSelect: (slot: Slot | null) => void;
   onApply: (texture: AnyTexture) => void;
   onSize: (id: string, sizeCm: [number, number]) => void;
   onRoom: (room: RoomKey) => void;
   onModel: (index: number) => void;
+  onPiece: (id: string) => void;
+  onTab: (tab: Tab) => void; // after a tab button is pressed
 }) {
   let applied: Partial<Record<Slot, AnyTexture>> = {};
   let selected: Slot | null = null;
@@ -48,9 +54,11 @@ export function createHud({
     return { key, button };
   });
 
-  // Filled in by setRoom with the room's own surfaces, then by setModels with its placed models.
+  // Filled in by setRoom with the room's own surfaces, then by setModels with its placed models and setPieces with
+  // its furniture.
   let slotButtons: Partial<Record<Slot, HTMLButtonElement>> = {};
   let modelButtons: HTMLButtonElement[] = [];
+  let pieceButtons: HTMLButtonElement[] = [];
 
   const tabButtons = {} as Record<Tab, HTMLButtonElement>;
   for (const category of Object.keys(TABS) as Tab[]) {
@@ -59,6 +67,7 @@ export function createHud({
     button.addEventListener('click', () => {
       tab = category;
       render();
+      onTab(category);
     });
     document.getElementById('tabs')!.append(button);
     tabButtons[category] = button;
@@ -66,6 +75,7 @@ export function createHud({
 
   const swatches = document.getElementById('swatches')!;
   const uploadSwatches = document.getElementById('upload-swatches')!;
+  const furnitureSwatches = document.getElementById('furniture-swatches')!;
   const empty = element('div', 'empty', 'No textures in this category yet.');
   swatches.append(empty);
   const swatchButtons = manifest.textures.map((texture) => {
@@ -139,9 +149,9 @@ export function createHud({
     chipText.textContent = selected ? `Textures for the ${SLOT_NAMES[selected].toLowerCase()}` : 'Select a surface to apply a texture';
     chipClear.hidden = !selected;
 
-    // Uploaded textures fit every surface, so the Uploads tab is never dimmed.
+    // Uploaded textures fit every surface, and furniture isn't a texture, so those two tabs are never dimmed.
     for (const [category, button] of Object.entries(tabButtons) as [Tab, HTMLButtonElement][]) {
-      button.disabled = category !== 'uploads' && !!selected && !accepts(selected, category);
+      button.disabled = !STAY.has(category) && !!selected && !accepts(selected, category as Category);
       button.setAttribute('aria-pressed', String(category === tab));
     }
 
@@ -151,8 +161,9 @@ export function createHud({
       dot.hidden = !inUse.has(texture.slug);
     }
     empty.hidden = swatchButtons.some(({ button }) => !button.hidden);
-    swatches.hidden = tab === 'uploads';
+    swatches.hidden = STAY.has(tab);
     uploadSwatches.hidden = tab !== 'uploads';
+    furnitureSwatches.hidden = tab !== 'furniture';
   }
 
   render();
@@ -170,9 +181,9 @@ export function createHud({
     },
     setSelected(slot: Slot | null) {
       selected = slot;
-      // Jump to the first tab the slot accepts, unless the Uploads tab shows, and scroll it into view where the
-      // tabs scroll (narrow screens).
-      if (slot && tab !== 'uploads') tab = (Object.keys(CATEGORIES) as Category[]).find((category) => accepts(slot, category))!;
+      // Jump to the first tab the slot accepts, unless the Furniture or Uploads tab shows, and scroll it into view
+      // where the tabs scroll (narrow screens).
+      if (slot && !STAY.has(tab)) tab = (Object.keys(CATEGORIES) as Category[]).find((category) => accepts(slot, category))!;
       render();
       const tabs = tabButtons[tab].parentElement!;
       const { offsetLeft, offsetWidth } = tabButtons[tab];
@@ -192,6 +203,7 @@ export function createHud({
       for (const { key, button } of roomButtons) button.setAttribute('aria-pressed', String(key === room));
       slotButtons = {};
       modelButtons = [];
+      pieceButtons = [];
       const list = document.getElementById('slot-list')!;
       list.replaceChildren();
       for (const slot of ROOMS[room].slots as Slot[]) {
@@ -213,11 +225,34 @@ export function createHud({
           button.type = 'button';
           button.append(element('span', 'thumb'), element('span'));
           button.addEventListener('click', () => onModel(i));
-          document.getElementById('slot-list')!.append(button);
+          // Above the pieces.
+          document.getElementById('slot-list')!.insertBefore(button, pieceButtons[0] ?? null);
           modelButtons[i] = button;
         }
         modelButtons[i].lastChild!.textContent = name;
         modelButtons[i].setAttribute('aria-pressed', String(i === chosen));
+      });
+    },
+    // The room's pieces, under its models, named with a count where a name repeats: "Dining chair 2" (PRD 17.3).
+    // The buttons are kept and only renamed, so focus stays put.
+    setPieces(pieces: { id: string; name: string }[], chosen: string | null) {
+      for (const button of pieceButtons.splice(pieces.length)) button.remove();
+      const totals = new Map<string, number>();
+      for (const { name } of pieces) totals.set(name, (totals.get(name) ?? 0) + 1);
+      const counts = new Map<string, number>();
+      pieces.forEach(({ id, name }, i) => {
+        if (!pieceButtons[i]) {
+          const button = element('button', 'slot piece');
+          button.type = 'button';
+          button.append(element('span', 'thumb'), element('span'));
+          button.addEventListener('click', () => onPiece(button.dataset.id!));
+          document.getElementById('slot-list')!.append(button);
+          pieceButtons[i] = button;
+        }
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+        pieceButtons[i].dataset.id = id;
+        pieceButtons[i].lastChild!.textContent = totals.get(name)! > 1 ? `${name} ${counts.get(name)}` : name;
+        pieceButtons[i].setAttribute('aria-pressed', String(id === chosen));
       });
     },
   };

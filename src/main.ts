@@ -14,6 +14,8 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  type Object3D,
+  type Ray,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
@@ -26,14 +28,18 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import manifest from '@manifest';
 import { createDaylight, DEFAULT_TIME } from './daylight';
+import type { createFurniture } from './furniture/edit';
+import { emptyFurniture, FURNITURE_DRAG_TYPE, unchanged, type FurnitureState } from './furniture/state';
+import type { createFurnitureTab } from './furniture/tab';
+import type { renderThumb } from './furniture/thumbs';
 import { commit as record, createHistory, redo as stepForward, undo as stepBack, type History } from './history';
 import { createHud, DRAG_TYPE } from './hud';
-import { createPlacements, fallback, inside, surfaceAt, type Placed } from './placement';
+import { createPlacements, endDrag, fallback, holdDrag, inside, pieceOf, surfaceAt, type DragHandlers, type Placed } from './placement';
 import { accepts, fits, ROOMS, SLOT_NAMES, type RoomKey, type Slot } from './room';
 import { buildRoom, type BuiltRoom } from './rooms/index';
-import { untextured } from './rooms/parts';
+import { untextured, type Piece } from './rooms/parts';
 import { createSnow } from './snow';
-import { fromHash, toHash, type RoomState } from './state';
+import { fromHash, linkRoom, toHash, type RoomState } from './state';
 import { createToolbar } from './toolbar';
 import { createLibrary } from './uploads/library';
 import { createUploadsTab, MODEL_DRAG_TYPE } from './uploads/tab';
@@ -53,6 +59,7 @@ type RoomSession = {
   loads: Promise<unknown>[]; // the default textures and models, which the loader waits for
   placed: Placed[]; // uploaded models, in placing order (PRD 16.8)
   sky: Sky; // the Garden only (PRD 16.9)
+  furniture: FurnitureState; // moved, removed and added pieces (PRD 17.8)
 };
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -131,13 +138,116 @@ if (!gl) {
   outline.edgeStrength = 4;
   outline.edgeThickness = 1;
 
-  // A surface or a placed model can be selected, not both. Selecting a surface, or none, clears the model.
+  // Built furniture editing (PRD 17.3). It loads on first use, for a link or an undo step with furniture changes,
+  // or when the browser is idle after the loader hides (PRD 17.9).
+  type Furniture = ReturnType<typeof createFurniture>;
+  let furniture: Furniture | null = null;
+  let editLoad: Promise<Furniture> | null = null;
+  const editing = () =>
+    (editLoad ??= import('./furniture/edit').then(
+      ({ createFurniture }) =>
+        (furniture = createFurniture({
+          camera,
+          canvas,
+          controls,
+          getSession: () => active,
+          onCommit() {
+            lampsChanged(active);
+            commit();
+          },
+          onSelect(id, slot = null) {
+            if (id !== null) {
+              placements.select(null);
+              selected = slot;
+              hud.setSelected(slot);
+            }
+            showSelection();
+          },
+          toast: (message) => toolbar.toast(message),
+        })),
+      (error) => {
+        editLoad = null; // the next use tries again
+        throw error;
+      },
+    ));
+  // The Furniture tab (PRD 17.4) loads the first time it opens, with the editing code and the thumbnail maker.
+  type FurnitureTab = { tab: ReturnType<typeof createFurnitureTab>; renderThumb: typeof renderThumb };
+  let tabLoad: Promise<FurnitureTab> | null = null;
+  const furnitureTab = () =>
+    (tabLoad ??= Promise.all([import('./furniture/tab'), import('./furniture/thumbs'), editing()]).then(
+      ([{ createFurnitureTab }, { renderThumb }]) => ({
+        tab: createFurnitureTab({
+          // The middle of the view, or the middle of the floor (PRD 17.4).
+          onAdd: (type) => addPiece(type, aim(0, 0).ray.clone()),
+          onReset: () => furniture?.reset(),
+        }),
+        renderThumb,
+      }),
+      (error) => {
+        tabLoad = null; // the next opening tries again
+        throw error;
+      },
+    ));
+  // Fills the tab with the room's own types. Each thumbnail shows once it is made, if the room still shows.
+  const showTypes = () =>
+    furnitureTab().then(
+      ({ tab, renderThumb }) => {
+        const session = active;
+        tab.setTypes(session.built.types.map(({ type, name, lamp }) => ({ type, name, lamp })));
+        for (const type of session.built.types) {
+          renderThumb(renderer, type).then(
+            (url) => session === active && tab.setThumb(type.type, url),
+            (error) => console.warn(error),
+          );
+        }
+      },
+      (error) => console.error(error),
+    );
+  // Adds a piece of a type where the ray meets the fixed ground (PRD 17.4). The lamp lights follow once the copy
+  // is in.
+  const addPiece = (type: string, ray: Ray) => {
+    const session = active;
+    editing().then(
+      (edit) => session === active && edit.add(type, ray).then(() => lampsChanged(session)),
+      (error) => console.error(error),
+    );
+  };
+  // The lamp lights follow the room's lamps as pieces move, go or come back. The number of lights stays the same.
+  const lampsChanged = (session: RoomSession) => session === active && daylight.setLamps(session.built.lampPositions());
+  // Makes a room's furniture match its state, at once if the editing code is in. Settles when added copies are in.
+  const applyFurniture = (session: RoomSession) => {
+    const run = (edit: Furniture) => {
+      const made = edit.apply(session, session.furniture);
+      lampsChanged(session);
+      if (session === active) showSelection();
+      return made.then(() => lampsChanged(session));
+    };
+    return furniture ? run(furniture) : editing().then(run);
+  };
+
+  // The selected surface, and the selected model or piece (PRD 16.8, 17.3). Selecting a surface, or none, clears
+  // the model or piece. A click on a piece selects the piece and its surface. A model and a piece are never both
+  // selected: placement.ts and furniture/edit.ts each keep their own, and selecting one clears the other.
   let selected: Slot | null = null;
   const select = (slot: Slot | null) => {
     selected = slot;
     hud.setSelected(slot);
     placements.select(null);
+    furniture?.select(null);
   };
+  type Selection = { kind: 'model'; index: number } | { kind: 'piece'; id: string } | null;
+  const selection = (): Selection => {
+    const index = placements.selected();
+    if (index !== null) return { kind: 'model', index };
+    const id = furniture?.selected() ?? null;
+    return id === null ? null : { kind: 'piece', id };
+  };
+  // The pieces in the room now. Until the editing code loads, nothing has changed them.
+  const presentPieces = (): Piece[] => furniture?.pieces() ?? active.built.pieces;
+  const selectedObject = (chosen = selection()) =>
+    chosen?.kind === 'model' ? active.placed[chosen.index]?.object : chosen ? presentPieces().find((p) => p.id === chosen.id)?.group : undefined;
+  // What the bar and the keys act on.
+  const editor = () => (selection()?.kind === 'piece' ? furniture : selection() ? placements : null);
   // Each model is named after its upload, counted from 1 in this room: "PlantOrchid001 2" (PRD 16.8).
   const modelNames = () => {
     const counts = new Map<string, number>();
@@ -146,12 +256,20 @@ if (!gl) {
       return `${library.get(id)?.name ?? id} ${counts.get(id)}`;
     });
   };
+  // A slot's meshes, inside pieces too.
+  const slotMeshes = (group: Object3D, slot: Slot) => {
+    const meshes: Mesh[] = [];
+    group.traverse((object) => object.userData.slot === slot && meshes.push(object as Mesh));
+    return meshes;
+  };
   const showSelection = () => {
-    const model = placements.selected();
-    outline.selectedObjects = selected
-      ? active.built.group.children.filter((mesh) => mesh.userData.slot === selected)
-      : model === null ? [] : [active.placed[model].object];
-    hud.setModels(modelNames(), model);
+    const chosen = selection();
+    const object = selectedObject(chosen);
+    // A selected piece is outlined, not its surface.
+    outline.selectedObjects = chosen?.kind === 'piece' && object ? [object] : selected ? slotMeshes(active.built.group, selected) : object ? [object] : [];
+    hud.setModels(modelNames(), chosen?.kind === 'model' ? chosen.index : null);
+    hud.setPieces(presentPieces(), chosen?.kind === 'piece' ? chosen.id : null);
+    document.getElementById('model-bar')!.setAttribute('aria-label', chosen?.kind === 'piece' ? 'Selected piece' : 'Selected model');
   };
   const use = (texture: AnyTexture) => {
     if (!selected || !fits(selected, texture)) return;
@@ -164,6 +282,8 @@ if (!gl) {
     onSize: (id, sizeCm) => void library.setSize(id, sizeCm),
     onRoom: (key) => void showRoom(key),
     onModel: (index) => placements.select(index),
+    onPiece: (id) => void editing().then((edit) => edit.select(id)),
+    onTab: (tab) => tab === 'furniture' && void showTypes(),
   });
 
   const raycaster = new Raycaster();
@@ -185,14 +305,18 @@ if (!gl) {
   canvas.addEventListener('pointermove', (event) => {
     const object = event.buttons ? null : (hitAt(event)?.object ?? null);
     const model = active.placed.find((p) => inside(object, p.object));
+    const id = model ? null : pieceOf(object);
+    const piece = id === null ? undefined : presentPieces().find((p) => p.id === id);
     const slot: Slot | null = object?.userData.slot ?? null;
-    canvas.style.cursor = model ? 'grab' : slot ? 'pointer' : '';
-    tooltip.hidden = !model && !slot;
+    canvas.style.cursor = model || piece ? 'grab' : slot ? 'pointer' : '';
+    tooltip.hidden = !model && !piece && !slot;
     if (tooltip.hidden) return;
     tooltipTitle.textContent = model
       ? `${library.get(model.placement.id)?.name ?? model.placement.id} · drag to move`
-      : `${SLOT_NAMES[slot!]} · ${active.current[slot!]?.name ?? 'No texture'}`;
-    tooltipHint.hidden = !!model;
+      : piece
+        ? `${piece.name} · drag to move`
+        : `${SLOT_NAMES[slot!]} · ${active.current[slot!]?.name ?? 'No texture'}`;
+    tooltipHint.hidden = !!model || !!piece;
     const x = Math.min(event.clientX + 14, window.innerWidth - tooltip.offsetWidth - 8);
     const y = Math.min(event.clientY + 14, window.innerHeight - tooltip.offsetHeight - 8);
     tooltip.style.transform = `translate(${x}px, ${y}px)`;
@@ -208,9 +332,12 @@ if (!gl) {
     active: () => active,
     onCommit: () => commit(),
     onSelect(index) {
-      if (index !== null && selected) {
-        selected = null;
-        hud.setSelected(null);
+      if (index !== null) {
+        if (selected) {
+          selected = null;
+          hud.setSelected(null);
+        }
+        furniture?.select(null);
       }
       showSelection();
     },
@@ -232,17 +359,42 @@ if (!gl) {
   };
 
   // A click is a press and release less than 5 px apart, so orbit drags don't change the selection.
-  // Pressing on a placed model drags it instead. This runs before orbit's own listener, so orbit never starts.
+  // Pressing on a placed model or a piece drags it instead. This runs before orbit's own listener, so orbit never
+  // starts.
   let pressedAt: [number, number] | null = null;
   canvas.addEventListener(
     'pointerdown',
     (event) => {
       const index = placements.hit(event);
-      pressedAt = index === null ? [event.clientX, event.clientY] : null;
+      const hit = index === null && event.button === 0 ? hitAt(event) : undefined;
+      const id = pieceOf(hit?.object ?? null);
+      const piece = id === null ? undefined : presentPieces().find((p) => p.id === id);
+      pressedAt = index === null && !piece ? [event.clientX, event.clientY] : null;
       if (index !== null) placements.startDrag(active, index, event);
+      else if (piece) dragPiece(piece, event);
     },
     { capture: true },
   );
+  // The editing code may still be loading when a piece is pressed. The drag holds from the press, as any drag does,
+  // and moves the piece once the code is in. A drag that ended before then ends the piece's drag as it did.
+  const dragPiece = (piece: Piece, event: PointerEvent) => {
+    if (furniture) return void furniture.startDrag(piece, event);
+    let drag: DragHandlers | null = null;
+    let ended: [boolean, boolean] | null = null;
+    const held = holdDrag(controls, event, {
+      move: (moved) => drag?.move(moved),
+      end: (dragging, cancelled) => (drag ? drag.end(dragging, cancelled) : (ended = [dragging, cancelled])),
+    });
+    if (!held) return;
+    editing().then(
+      (edit) => {
+        if (ended?.[1]) return; // cancelled, maybe by a room switch, so the piece may not be in the room that shows
+        drag = edit.dragOf(piece, event);
+        if (ended) drag.end(...ended);
+      },
+      () => ended || endDrag(),
+    );
+  };
   canvas.addEventListener('pointerup', (event) => {
     if (pressedAt && Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]) < 5) select(slotAt(event));
     pressedAt = null;
@@ -252,12 +404,14 @@ if (!gl) {
   // A model swatch dropped on the room places that model.
   canvas.addEventListener('dragover', (event) => {
     const types = event.dataTransfer?.types ?? [];
-    if (types.includes(DRAG_TYPE) || types.includes(MODEL_DRAG_TYPE)) event.preventDefault();
+    if (types.includes(DRAG_TYPE) || types.includes(MODEL_DRAG_TYPE) || types.includes(FURNITURE_DRAG_TYPE)) event.preventDefault();
   });
   canvas.addEventListener('drop', (event) => {
     event.preventDefault();
     const model = event.dataTransfer?.getData(MODEL_DRAG_TYPE);
     if (model) return placeModel(model, rayAt(event));
+    const piece = event.dataTransfer?.getData(FURNITURE_DRAG_TYPE);
+    if (piece) return addPiece(piece, rayAt(event).ray.clone());
     const texture = findTexture(event.dataTransfer?.getData(DRAG_TYPE) ?? '');
     const hit = hitAt(event);
     const slot: Slot | undefined = hit?.object.userData.slot;
@@ -275,6 +429,8 @@ if (!gl) {
     snow: session.snow,
     models: session.placed.map((p) => p.placement),
     sky: session.sky,
+    // A copy, so a later change to the session's furniture can't change a saved state.
+    furniture: structuredClone(session.furniture),
   });
   // A saved state without the uploads deleted since (PRD 16.6): their surfaces take the room's default.
   const clean = (saved: RoomState): RoomState => {
@@ -289,18 +445,18 @@ if (!gl) {
       sky: saved.sky && ids.has(saved.sky.id) ? saved.sky : null,
     };
   };
+  // The link of a state of the room that shows. Pieces go in the room's order, so equal rooms give equal links.
+  const hashOf = (state: RoomState) => toHash(active.built.key, state, active.built.pieces);
   const save = () => {
-    const { key } = active.built;
     const { past, committed, future } = active.history;
-    const now = toHash(key, committed);
+    const now = hashOf(committed);
     window.history.replaceState(null, '', now);
     // Undo and redo are on only while a step would change the room (see step).
-    const changes = (state: RoomState) => toHash(key, clean(state)) !== now;
+    const changes = (state: RoomState) => hashOf(clean(state)) !== now;
     toolbar.setHistory(past.some(changes), future.some(changes));
   };
   const commit = () => {
-    const { key } = active.built;
-    if (record(active.history, snapshot(active), (state) => toHash(key, state))) save();
+    if (record(active.history, snapshot(active), hashOf)) save();
   };
   // A slot the state has no texture for goes back to none, as a slot with no default in the set starts.
   const restore = (state: RoomState) => {
@@ -319,6 +475,9 @@ if (!gl) {
     showSky(active);
     active.snow = state.snow;
     showSnow();
+    const had = active.furniture;
+    active.furniture = structuredClone(state.furniture);
+    if (furniture || !unchanged(had) || !unchanged(active.furniture)) void applyFurniture(active);
     save();
   };
   // The switch shows in the Garden only. The flakes are in the scene only while the Garden shows with snow on.
@@ -368,11 +527,10 @@ if (!gl) {
   // Undo and redo. A step that changes nothing once deleted uploads are taken out is skipped, so each press
   // changes the room (PRD 16.6). The cleaned states replace the saved ones.
   const step = (move: (history: History<RoomState>) => RoomState | undefined) => {
-    const { key } = active.built;
-    const now = toHash(key, active.history.committed);
+    const now = hashOf(active.history.committed);
     for (let saved = move(active.history); saved; saved = move(active.history)) {
       const state = (active.history.committed = clean(saved));
-      if (toHash(key, state) !== now) return restore(state);
+      if (hashOf(state) !== now) return restore(state);
     }
     save();
   };
@@ -478,24 +636,22 @@ if (!gl) {
   const bar = document.getElementById('model-bar')!;
   const tray = document.getElementById('tray')!;
   for (const button of bar.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
-    button.addEventListener('click', () => placements.turn(Number(button.dataset.turn) as 15 | -15));
+    button.addEventListener('click', () => editor()?.turn(Number(button.dataset.turn) as 15 | -15));
   }
-  bar.querySelector('[data-action="remove"]')!.addEventListener('click', () => placements.remove());
+  bar.querySelector('[data-action="remove"]')!.addEventListener('click', () => editor()?.remove());
   const bounds = new Box3();
   const corner = new Vector3();
   let barSize = [0, 0]; // read when the bar shows, not every frame
   const placeBar = () => {
-    const model = placements.selected();
-    // A stale index hides the bar rather than throwing every frame.
-    const entry = model === null ? undefined : active.placed[model];
-    if (!entry) return void (bar.hidden = true);
+    // A stale selection hides the bar rather than throwing every frame.
+    const object = selectedObject();
+    if (!object) return void (bar.hidden = true);
     if (bar.hidden) {
       bar.hidden = false;
       barSize = [bar.offsetWidth, bar.offsetHeight];
     }
     const [width, height] = barSize;
     // A model that is still loading has no size, so its own position stands in.
-    const { object } = entry;
     bounds.setFromObject(object).expandByPoint(object.getWorldPosition(corner));
     let left = Infinity;
     let right = -Infinity;
@@ -513,14 +669,17 @@ if (!gl) {
     bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   };
 
-  // Keys for the selected model (PRD 16.8): [right, towards the camera] in steps of 0.1 m.
+  // Keys for the selected model or piece (PRD 16.8, 17.3): [right, towards the camera] in steps of 0.1 m.
   const ARROWS: Record<string, [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
   // Keys (PRD 6.10). Esc also closes the help dialog, which the browser does itself.
   window.addEventListener('keydown', (event) => {
     // Keys typed in a field, such as an uploaded texture's size, stay in the field. The time slider isn't one.
     if ((event.target as Element).closest?.('input:not([type=range]),textarea,select,[contenteditable]')) return;
-    if (event.key === 'Escape') return select(null);
+    if (event.key === 'Escape') {
+      endDrag();
+      return select(null);
+    }
     if (toolbar.help.open || event.altKey) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
       event.preventDefault();
@@ -528,14 +687,15 @@ if (!gl) {
     }
     if (event.ctrlKey || event.metaKey) return;
     // Not while focus is in the time slider, which uses the arrows itself.
-    if (placements.selected() !== null && !(event.target as Element).closest?.('input')) {
+    const target = editor();
+    if (target && !(event.target as Element).closest?.('input')) {
       const key = event.key.toLowerCase();
       if (ARROWS[event.key]) {
         event.preventDefault();
-        placements.move(...ARROWS[event.key]);
+        target.move(...ARROWS[event.key]);
       }
-      if (key === 'q' || key === 'e') placements.turn(key === 'e' ? 15 : -15);
-      if (event.key === 'Delete' || event.key === 'Backspace') placements.remove();
+      if (key === 'q' || key === 'e') target.turn(key === 'e' ? 15 : -15);
+      if (event.key === 'Delete' || event.key === 'Backspace') target.remove();
     }
     if (event.key === 'r' || event.key === 'R') resetView();
     // The HDRI sets the light, so there is no time to move (PRD 16.9).
@@ -559,7 +719,24 @@ if (!gl) {
   // The Playwright tests read the camera and the room's materials, and switch GTAO off for steady screenshots.
   if (manifest.set === 'fixture') {
     Object.assign(window, {
-      showroom: { camera, gtao, renderer, scene, materials: () => active.built.materials, placed: () => active.placed.map((p) => p.placement) },
+      showroom: {
+        camera,
+        gtao,
+        renderer,
+        scene,
+        materials: () => active.built.materials,
+        placed: () => active.placed.map((p) => p.placement),
+        rooms: () => active.built,
+        furniture: () => active.furniture,
+        committed: () => active.history.committed,
+        pieces: () => active.built.pieces.map((p) => ({ id: p.id, x: p.group.position.x, z: p.group.position.z, y: p.group.position.y, turn: p.group.rotation.y })),
+        // The pieces in the room now, added copies included, with their types.
+        present: () =>
+          presentPieces().map((p) => ({ id: p.id, type: p.type, x: p.group.position.x, z: p.group.position.z, y: p.group.position.y, turn: p.group.rotation.y })),
+        steps: () => active.history.past.length,
+        controls,
+        pieceAt: (x: number, y: number) => pieceOf(hitAt({ clientX: x, clientY: y } as MouseEvent)?.object ?? null),
+      },
     });
   }
   composer.addPass(new UnrealBloomPass(new Vector2(), 0.2, 0.4, 0.9));
@@ -690,7 +867,7 @@ if (!gl) {
   // Draws the new maps over the slot inside a sphere that grows from the drop point for 0.6 s (PRD 6.3 step 3).
   const spread = ({ built }: RoomSession, slot: Slot, maps: Texture[], center: Vector3) =>
     new Promise<void>((resolve) => {
-      const meshes = built.group.children.filter((mesh): mesh is Mesh => mesh.userData.slot === slot);
+      const meshes = slotMeshes(built.group, slot);
       const bounds = new Box3();
       for (const mesh of meshes) bounds.expandByObject(mesh);
       const reach = new Vector3(
@@ -723,21 +900,24 @@ if (!gl) {
           )
           .replace('void main() {', 'void main() {\n  if (distance(vSpreadPosition, spreadCenter) > spreadRadius) discard;');
       };
+      // Each overlay sits beside its mesh, in the room's group or a piece's, with the mesh's own position, turn
+      // and scale (models placed as a surface have their own).
       const overlays = meshes.map((mesh) => {
         const overlay = new Mesh(mesh.geometry, material);
-        overlay.applyMatrix4(mesh.matrix); // models placed as a surface keep their own position, turn and scale
+        overlay.applyMatrix4(mesh.matrix);
         overlay.receiveShadow = true;
         overlay.raycast = () => {};
+        overlay.userData.overlay = true; // a copy of the piece made now leaves it out (rooms/parts.ts)
+        mesh.parent!.add(overlay);
         return overlay;
       });
-      built.group.add(...overlays);
 
       const start = performance.now();
       const step = () => {
         const t = Math.min((performance.now() - start) / 600, 1);
         radius.value = reach * (1 - (1 - t) ** 3);
         if (t < 1) return void requestAnimationFrame(step);
-        built.group.remove(...overlays);
+        for (const overlay of overlays) overlay.removeFromParent();
         material.dispose();
         resolve();
       };
@@ -788,29 +968,46 @@ if (!gl) {
     if (session === active) hud.setTexture(slot, texture);
   };
 
-  // A room opens with its defaults. The room in the link also takes the link's textures, time and snow
-  // (PRD 6.8, 15.7).
-  const link = fromHash(location.hash, library.ids());
+  // A room opens with its defaults. The room in the link also takes the link's textures, time, snow and furniture
+  // (PRD 6.8, 15.7, 17.8). The furniture is checked against that room's pieces, so the room is built first.
+  const linked = buildRoom(linkRoom(location.hash), ktx2);
+  const link = fromHash(location.hash, library.ids(), {
+    ids: new Set(linked.pieces.map((piece) => piece.id)),
+    types: new Map(linked.types.map((type) => [type.type, type])),
+    bounds: linked.bounds,
+    lamps: linked.lampPositions().length,
+    lampIds: new Set(linked.pieces.filter((piece) => piece.lamp).map((piece) => piece.id)),
+  });
   const sessionFor = (key: RoomKey) => (sessions[key] ??= createSession(key));
   const createSession = (key: RoomKey) => {
     const fromLink = key === link.room;
-    const built = buildRoom(key, ktx2);
+    const built = fromLink ? linked : buildRoom(key, ktx2);
     const time = fromLink ? (link.time ?? DEFAULT_TIME) : DEFAULT_TIME;
     const snow = fromLink && link.snow;
     const session: RoomSession = {
       built,
       latest: {},
       current: {},
-      history: createHistory<RoomState>({ textures: {}, time, snow, models: [], sky: null }), // replaced below, once the picks are in
+      history: createHistory<RoomState>({ textures: {}, time, snow, models: [], sky: null, furniture: emptyFurniture() }), // replaced below, once the picks are in
       time,
       snow,
       // The link's sky, if it is an HDRI in this browser. The loader waits for it (PRD 16.11).
       sky: fromLink && link.sky && library.get(link.sky.id)?.kind === 'hdri' ? link.sky : null,
       loads: [built.models.then((failed) => failed.length && session === active && toolbar.toast("Couldn't load some decor. The room still works."))],
       placed: [],
+      furniture: fromLink ? structuredClone(link.furniture) : emptyFurniture(),
     };
     // The link's models, if they are uploaded models in this browser (PRD 16.10).
     if (fromLink) session.loads.push(placements.sync(session, link.models.filter((m) => library.get(m.id)?.kind === 'model')));
+    // The link's furniture. An entry with no ground under it is dropped, so the history and link follow.
+    if (!unchanged(session.furniture)) {
+      session.loads.push(
+        applyFurniture(session).then(() => {
+          session.history.committed = snapshot(session);
+          if (session === active) save();
+        }),
+      );
+    }
     if (session.sky) session.loads.push(library.loadSky(session.sky.id));
     const picks = { ...(manifest.defaults[key] ?? {}), ...(fromLink ? link.textures : {}) };
     for (const [slot, slug] of Object.entries(picks) as [Slot, string][]) {
@@ -829,6 +1026,7 @@ if (!gl) {
 
   // Shows a room: its group, home view, light, surfaces and link. A switch isn't an undo step.
   const swap = (key: RoomKey) => {
+    endDrag();
     const session = sessionFor(key);
     if (active) {
       active.time = daylight.target();
@@ -890,6 +1088,10 @@ if (!gl) {
       loader.classList.add('done');
       loaderDone = true;
       frame = 0;
+      // The editing code, so the first press on a piece doesn't wait for it (PRD 17.9).
+      const fetchEditing = () => void editing().catch(() => {});
+      if ('requestIdleCallback' in window) requestIdleCallback(fetchEditing);
+      else setTimeout(fetchEditing, 2000);
     });
     // Only one toast: the uploads one wins (PRD 16.10).
     if (link.uploadsMissing) toolbar.toast("This link uses uploads that are only on the sender's computer, so you see the defaults.");

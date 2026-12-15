@@ -23,7 +23,9 @@ export const LIMITS = { zipBytes: 250 * 1024 ** 2, unzippedBytes: 1024 ** 3, tri
 
 export type SkySun = { direction: [number, number, number]; color: [number, number, number] } | null; // null: the brightest spot is below the horizon
 export type TextureFiles = { color: Blob; normal: Blob; orm: Blob };
-export type UploadMeta = { id: string; kind: Kind; name: string; created: number; bytes: number; thumb: Blob; sizeCm?: [number, number]; sun?: SkySun };
+export type Mood = { l: number; w: number; s: number }; // lightness, warmth and softness, 0 to 1 (PRD 17.6)
+// mood: textures only. Uploads saved before v4 have none until the library works it out.
+export type UploadMeta = { id: string; kind: Kind; name: string; created: number; bytes: number; thumb: Blob; sizeCm?: [number, number]; sun?: SkySun; mood?: Mood };
 export type UploadFiles = TextureFiles | { glb: Blob } | { exr: Blob };
 export type Upload = UploadMeta & { files: UploadFiles };
 export type UploadedTexture = { slug: string; name: string; sizeCm: [number, number]; uploaded: true; thumb: string }; // slug is the upload id, thumb an object URL

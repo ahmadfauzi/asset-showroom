@@ -1,7 +1,7 @@
 import { RepeatWrapping, SRGBColorSpace, Texture, type DataTexture, type Group, type Mesh } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { deleteUpload, getFiles, listUploads, putUpload, setSize as saveSize } from './store';
-import type { SkySun, TextureFiles, Upload, UploadedTexture, UploadMeta } from './types';
+import { deleteUpload, getFiles, listUploads, putUpload, setMood, setSize as saveSize } from './store';
+import type { Mood, SkySun, TextureFiles, Upload, UploadedTexture, UploadMeta } from './types';
 
 export type Library = {
   list(): UploadMeta[];
@@ -13,6 +13,10 @@ export type Library = {
   loadModel(id: string): Promise<Group>;
   loadSky(id: string): Promise<{ texture: DataTexture; sun: SkySun }>;
   setSize(id: string, sizeCm: [number, number]): Promise<void>;
+  // A texture upload's mood values, or 0.5 each until they are worked out (PRD 17.6).
+  mood(id: string): Mood;
+  // Called with the upload's id each time an older upload's mood values are worked out. Returns a function that stops it.
+  onMood(callback: (id: string) => void): () => void;
   add(upload: Upload): Promise<void>;
   remove(id: string): Promise<void>;
   release(id: string): void;
@@ -21,6 +25,8 @@ export type Library = {
 const repeat = (maps: Texture[], [width, height]: [number, number]) => {
   for (const map of maps) map.repeat.set(100 / width, 100 / height);
 };
+
+const NO_MOOD: Mood = { l: 0.5, w: 0.5, s: 0.5 };
 
 // The uploads in this browser, newest first (PRD 16.6). Read once at start, then kept in step with the store.
 export async function createLibrary(): Promise<Library> {
@@ -46,6 +52,28 @@ export async function createLibrary(): Promise<Library> {
     if (!textures.has(id)) textures.set(id, { slug: id, name: meta.name, sizeCm: meta.sizeCm ?? [100, 100], uploaded: true, thumb: thumb(id) });
     return textures.get(id);
   };
+
+  // Texture uploads saved before v4 have no mood values. They are worked out from the stored maps one at a time,
+  // after start, and kept, so this happens once per upload.
+  const moodListeners = new Set<(id: string) => void>();
+  const backfill = async () => {
+    const missing = list.filter((meta) => meta.kind === 'texture' && !meta.mood).map((meta) => meta.id);
+    if (!missing.length) return;
+    const { moodOfFiles } = await import('./mood');
+    for (const id of missing) {
+      try {
+        const files = await getFiles(id);
+        if (!files || !get(id)) continue; // deleted meanwhile
+        const mood = await moodOfFiles(files as TextureFiles);
+        await setMood(id, mood);
+        list = list.map((meta) => (meta.id === id ? { ...meta, mood } : meta));
+        for (const listener of moodListeners) listener(id);
+      } catch (error) {
+        console.warn('Asset Showroom: could not work out the mood values of an upload.', error);
+      }
+    }
+  };
+  void backfill();
 
   return {
     list: () => list,
@@ -110,6 +138,11 @@ export async function createLibrary(): Promise<Library> {
       if (uploaded) uploaded.sizeCm = sizeCm;
       repeat(maps.get(id) ?? [], sizeCm);
       await saveSize(id, sizeCm);
+    },
+    mood: (id) => get(id)?.mood ?? NO_MOOD,
+    onMood(callback) {
+      moodListeners.add(callback);
+      return () => moodListeners.delete(callback);
     },
     async add(upload) {
       await putUpload(upload);

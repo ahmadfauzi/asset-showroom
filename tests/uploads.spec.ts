@@ -206,7 +206,8 @@ test('at 375 px the Upload button and the Uploads tab fit', async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
-const slot = (page: Page, name: string) => page.locator('.slot', { hasText: name });
+// A surface button. Piece buttons such as "Floor lamp" are left out.
+const slot = (page: Page, name: string) => page.locator('.slot:not(.piece)', { hasText: name });
 const floorMap = (page: Page) => page.evaluate(() => (window as any).showroom.materials().floor.map?.name);
 const floorRepeat = (page: Page) => page.evaluate(() => (window as any).showroom.materials().floor.map.repeat.toArray());
 const uploadId = async (page: Page, key: string) => (await hash(page)).match(new RegExp(`${key}=(u-[0-9a-f]{8})`))?.[1];

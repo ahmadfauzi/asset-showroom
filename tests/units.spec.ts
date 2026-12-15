@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { zipSync } from 'three/examples/jsm/libs/fflate.module.js';
@@ -25,29 +27,29 @@ test('state: v2 round trip, v1 links, bad values', async ({ page }) => {
   const r = await run(page, async () => {
     const s = await import('/src/state.ts');
     return {
-      hash: s.toHash('garden', { textures: { ground: 'grass-fixture', floor: 'oak-fixture' }, time: 18.5, snow: true, models: [], sky: null }),
+      hash: s.toHash('garden', { textures: { ground: 'grass-fixture', floor: 'oak-fixture' }, time: 18.5, snow: true, models: [], sky: null, furniture: { moved: {}, removed: [], added: [] } }),
       v1: s.fromHash('#v=1&floor=concrete-fixture&bedding=linen-fixture&t=18.5'),
       v2: s.fromHash('#v=2&room=bathroom&towels=velvet-fixture&ground=grass-fixture&snow=1&t=9'),
       attic: s.fromHash('#v=2&room=attic&floor=nope&t=30'),
-      snowIndoors: s.toHash('living', { textures: {}, time: 12, snow: true, models: [], sky: null }),
+      snowIndoors: s.toHash('living', { textures: {}, time: 12, snow: true, models: [], sky: null, furniture: { moved: {}, removed: [], added: [] } }),
       gardenSnow: s.fromHash('#v=2&room=garden&snow=1'),
       wrongCategory: s.fromHash('#v=2&room=living&floor=linen-fixture'),
     };
   });
   expect(r.hash).toBe('#v=2&room=garden&ground=grass-fixture&t=18.5&snow=1');
-  expect(r.v1).toEqual({ room: 'living', textures: { floor: 'concrete-fixture' }, time: 18.5, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0 });
-  expect(r.v2).toEqual({ room: 'bathroom', textures: { towels: 'velvet-fixture' }, time: 9, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0 });
-  expect(r.attic).toEqual({ room: 'living', textures: {}, snow: false, missing: 1, models: [], sky: null, uploadsMissing: 0 });
+  expect(r.v1).toEqual({ room: 'living', textures: { floor: 'concrete-fixture' }, time: 18.5, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
+  expect(r.v2).toEqual({ room: 'bathroom', textures: { towels: 'velvet-fixture' }, time: 9, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
+  expect(r.attic).toEqual({ room: 'living', textures: {}, snow: false, missing: 1, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
   expect(r.snowIndoors).toBe('#v=2&room=living&t=12');
-  expect(r.gardenSnow).toEqual({ room: 'garden', textures: {}, snow: true, missing: 0, models: [], sky: null, uploadsMissing: 0 });
-  expect(r.wrongCategory).toEqual({ room: 'living', textures: {}, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0 });
+  expect(r.gardenSnow).toEqual({ room: 'garden', textures: {}, snow: true, missing: 0, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
+  expect(r.wrongCategory).toEqual({ room: 'living', textures: {}, snow: false, missing: 0, models: [], sky: null, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
 });
 
 test('state: uploads, models and sky in the link', async ({ page }) => {
   const r = await run(page, async () => {
     const s = await import('/src/state.ts');
     const known = new Set(['u-0000000a', 'u-0000000b', 'u-0000000c']);
-    const state = { textures: { ground: 'u-0000000a' }, time: 12, snow: false, models: [{ id: 'u-0000000b', x: 1.2, y: 0.75, z: -0.456, turn: 90 }], sky: { id: 'u-0000000c', turn: 135 } };
+    const state = { textures: { ground: 'u-0000000a' }, time: 12, snow: false, models: [{ id: 'u-0000000b', x: 1.2, y: 0.75, z: -0.456, turn: 90 }], sky: { id: 'u-0000000c', turn: 135 }, furniture: { moved: {}, removed: [], added: [] } };
     const m = (i: number) => `m=u-0000000b,${i},0,0,0`;
     return {
       garden: s.toHash('garden', state),
@@ -63,13 +65,73 @@ test('state: uploads, models and sky in the link', async ({ page }) => {
   });
   expect(r.garden).toBe('#v=2&room=garden&ground=u-0000000a&m=u-0000000b%2C1.20%2C0.75%2C-0.46%2C90&t=12&sky=u-0000000c&sr=135');
   expect(r.living).toBe('#v=2&room=living&floor=u-0000000a&m=u-0000000b%2C1.20%2C0.75%2C-0.46%2C90&t=12');
-  expect(r.back).toMatchObject({ room: 'garden', textures: { ground: 'u-0000000a' }, models: [{ id: 'u-0000000b', x: 1.2, y: 0.75, z: -0.46, turn: 90 }], sky: { id: 'u-0000000c', turn: 135 }, missing: 0, uploadsMissing: 0 });
+  expect(r.back).toMatchObject({ room: 'garden', textures: { ground: 'u-0000000a' }, models: [{ id: 'u-0000000b', x: 1.2, y: 0.75, z: -0.46, turn: 90 }], sky: { id: 'u-0000000c', turn: 135 }, missing: 0, uploadsMissing: 0, furniture: { moved: {}, removed: [], added: [] } });
   expect(r.stranger).toMatchObject({ textures: {}, models: [], sky: null, missing: 0, uploadsMissing: 3 });
   expect(r.bad.models).toEqual([]);
   expect(r.eleven).toBe(10);
   expect(r.skyIndoors).toBeNull();
   expect(r.sr).toEqual([5, 0, 0, 0, 0, 0].map((turn) => ({ id: 'u-0000000c', turn })));
   expect(r.negZero).toBe('#v=2&room=living&m=u-0000000b%2C0.00%2C0.00%2C0.00%2C0&t=12');
+});
+
+test('state: furniture in the link', async ({ page }) => {
+  const r = await run(page, async () => {
+    const s = await import('/src/state.ts');
+    const f = await import('/src/furniture/state.ts');
+    const pieces = { ids: new Set(['sofa', 'pouf']), types: new Map([['armchair', { lamp: false }], ['floor-lamp', { lamp: true }]]), bounds: { x0: -3.2, x1: 3.2, z0: -2.2, z1: 2.2 } };
+    const base = { textures: {}, time: 12, snow: false, models: [], sky: null };
+    const furniture = { moved: { sofa: { x: 1.2, z: -0.35, turn: 30 } }, removed: ['pouf'], added: [{ type: 'armchair', x: 0.5, z: 1, turn: 90 }] };
+    return {
+      out: s.toHash('living', { ...base, furniture }),
+      none: s.toHash('living', { ...base, furniture: f.emptyFurniture() }),
+      back: s.fromHash('#v=2&room=living&f=sofa,1.20,-0.35,30&fr=pouf&fa=armchair,0.50,1.00,90&t=12', new Set(), pieces).furniture,
+      bad: s.fromHash('#v=2&room=living&f=nope,0,0,0&f=sofa,NaN,0,0&f=sofa,99,0,0&f=sofa,9,0,0&f=sofa,0,0,10&fr=nope&fa=sofa,0,0,0&fa=armchair,0,0,7', new Set(), pieces).furniture,
+      eleven: s.fromHash(`#v=2&room=living&${Array.from({ length: 11 }, () => 'fa=armchair,0,0,0').join('&')}`, new Set(), pieces).furniture.added.length,
+      both: s.fromHash('#v=2&room=living&f=pouf,1,1,15&fr=pouf', new Set(), pieces).furniture,
+      lampCap: s.fromHash(`#v=2&room=living&${Array.from({ length: 4 }, () => 'fa=floor-lamp,0,0,0').join('&')}`, new Set(), { ...pieces, lamps: 2 }).furniture.added.length,
+    };
+  });
+  expect(r.out).toBe('#v=2&room=living&f=sofa%2C1.20%2C-0.35%2C30&fr=pouf&fa=armchair%2C0.50%2C1.00%2C90&t=12');
+  expect(r.none).toBe('#v=2&room=living&t=12');
+  expect(r.back).toEqual({ moved: { sofa: { x: 1.2, z: -0.35, turn: 30 } }, removed: ['pouf'], added: [{ type: 'armchair', x: 0.5, z: 1, turn: 90 }] });
+  expect(r.bad).toEqual({ moved: {}, removed: [], added: [] });
+  expect(r.eleven).toBe(10);
+  expect(r.both).toEqual({ moved: {}, removed: ['pouf'], added: [] });
+  expect(r.lampCap).toBe(2);
+});
+
+// The lamp cap counts the lamps present in the room: a removed built lamp frees its light (the Garden has 4).
+test('state: a removed lamp frees its light for an added one', async ({ page }) => {
+  const r = await run(page, async () => {
+    const s = await import('/src/state.ts');
+    const pieces = { ids: new Set(['path-light-1', 'rock-1']), lampIds: new Set(['path-light-1']), types: new Map([['path-light', { lamp: true }]]), bounds: { x0: -3, x1: 3, z0: -3, z1: 3 }, lamps: 4 };
+    return {
+      swapped: s.fromHash('#v=2&room=garden&fr=path-light-1&fa=path-light,1,1,0&fa=path-light,1,2,0', new Set(), pieces).furniture.added.length,
+      full: s.fromHash('#v=2&room=garden&fr=rock-1&fa=path-light,1,1,0', new Set(), pieces).furniture.added.length,
+    };
+  });
+  expect(r.swapped).toBe(1);
+  expect(r.full).toBe(0);
+});
+
+// The link writes pieces in the room's order, whatever order they changed in, so undo sees equal states as equal.
+// A piece back at its built place, and a piece on the floor edge, are handled as the room expects.
+test('state: furniture follows the room piece order', async ({ page }) => {
+  const r = await run(page, async () => {
+    const s = await import('/src/state.ts');
+    const base = { textures: {}, time: 12, snow: false, models: [], sky: null };
+    const order = ['sofa', 'pouf', 'sideboard', 'rug', 'lamp'].map((id) => ({ id, home: { x: 0, z: 0 } }));
+    // The rug is back at its built place (-0 included), and the pouf is also removed, so neither has an f.
+    const moved = { rug: { x: 0.001, z: -0.001, turn: 0 }, sideboard: { x: -3, z: 0, turn: 15 }, pouf: { x: 2, z: 1, turn: 0 }, sofa: { x: 0.5, z: -1, turn: 0 } };
+    const furniture = { moved, removed: ['lamp', 'pouf'], added: [] };
+    const pieces = { ids: new Set(['sofa', 'pouf', 'sideboard']), types: new Map(), bounds: { x0: -3.25, x1: 3.5, z0: -2.5, z1: 2.5 } };
+    return {
+      out: s.toHash('living', { ...base, furniture }, order),
+      edge: s.fromHash('#v=2&room=living&fr=pouf&f=pouf,1,1,0&f=sideboard,-3.26,0,0&f=sofa,-3.27,0,0&fr=sofa', new Set(), pieces).furniture,
+    };
+  });
+  expect(r.out).toBe('#v=2&room=living&f=sofa%2C0.50%2C-1.00%2C0&f=sideboard%2C-3.00%2C0.00%2C15&fr=pouf&fr=lamp&t=12');
+  expect(r.edge).toEqual({ moved: { sideboard: { x: -3.26, z: 0, turn: 0 } }, removed: ['sofa', 'pouf'], added: [] });
 });
 
 test('uploads: kind detection on the example zip lists', async ({ page }) => {
@@ -235,6 +297,98 @@ test('uploads: a GL normal map wins over a DirectX one, and a dx word flips gree
   }, zips));
   expect(Math.abs(greens[0] - 200)).toBeLessThanOrEqual(2); // the GL map, not flipped
   expect(Math.abs(greens[1] - 205)).toBeLessThanOrEqual(2); // the DX map, flipped from 50
+});
+
+test('mood values: a flat colour gives known values', async () => {
+  const { moodValues, moodFromMeans, CATEGORY_SOFTNESS } = await import('../scripts/mood-values.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'mood-'));
+  try {
+    const png = async (name: string, background: string) => {
+      const file = join(dir, `${name}.png`);
+      await sharp({ create: { width: 128, height: 128, channels: 3, background } }).png().toFile(file);
+      return file;
+    };
+    const rough = await png('rough', '#808080');
+    // #c86432 on wood: the PRD 17.6 formulas, rounded to 2 decimals.
+    const l = (0.2126 * 200 + 0.7152 * 100 + 0.0722 * 50) / 255;
+    const s = 0.5 * (128 / 255) + 0.5 * 0.5;
+    expect(await moodValues(await png('warm', '#c86432'), rough, 'wood')).toEqual({ l: Math.round(l * 100) / 100, w: 1, s: Math.round(s * 100) / 100 });
+    expect((await moodValues(await png('cold', '#3264c8'), rough, 'wood')).w).toBe(0); // blue over red
+    expect((await moodValues(await png('grey', '#808080'), rough, 'wood')).w).toBe(0.5);
+    // A little warmer than grey: 0.5 + 32 / 128.
+    expect((await moodValues(await png('tan', '#a08080'), rough, 'wood')).w).toBe(0.75);
+    // Softness follows the category, and no roughness map counts as mid-grey.
+    expect((await moodValues(await png('white', '#ffffff'), null, 'fabric')).s).toBe(Math.round((0.5 * (128 / 255) + 0.45) * 100) / 100);
+    expect((await moodValues(rough, await png('smooth', '#000000'), 'stone')).s).toBe(0.13); // 0.125 rounds up
+    expect(CATEGORY_SOFTNESS).toEqual({ fabric: 0.9, wall: 0.6, ground: 0.6, wood: 0.5, stone: 0.25 });
+    await expect(moodValues(rough, rough, 'metal')).rejects.toThrow('Unknown category');
+
+    // The fixture set's stored values are the ones make-fixtures.mjs works out from its flat colours (roughness #b3b3b3).
+    const fixture = JSON.parse(readFileSync('src/textures/fixture.json', 'utf8'));
+    const colours: Record<string, string> = JSON.parse(
+      `{${readFileSync('scripts/make-fixtures.mjs', 'utf8').match(/const COLOURS = \{([^}]*)\}/)![1].replace(/'/g, '"').replace(/,\s*$/, '')}}`,
+    );
+    for (const { slug, category, mood } of fixture.textures) {
+      const hex = colours[slug].slice(1);
+      const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      expect(mood, slug).toEqual(moodFromMeans(rgb, 0xb3, CATEGORY_SOFTNESS[category as keyof typeof CATEGORY_SOFTNESS]));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('uploads: a texture upload stores its mood values', async ({ page }) => {
+  const zip = (name: string) => [...readFileSync(`tests/fixtures/uploads/${name}`)];
+  const r = await run(page, async () => {}).then(() => page.evaluate(async ([metal, gloss]) => {
+    const p = await import('/src/uploads/process.ts');
+    const process = (bytes: number[], name: string) => p.processZip(new File([new Uint8Array(bytes)], name), null as never, () => {}, () => {});
+    return { metal: (await process(metal, 'metal.zip')).mood, gloss: (await process(gloss, 'gloss.zip')).mood };
+  }, [zip('texture-metal.zip'), zip('texture-gloss.zip')]));
+  // Upload softness: half the mean roughness plus half of 0.5, as there is no category.
+  const expected = (r: number, g: number, b: number, roughness: number) => ({
+    l: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255,
+    w: Math.min(1, Math.max(0, 0.5 + (r - b) / 128)),
+    s: 0.5 * (roughness / 255) + 0.25,
+  });
+  const near = (mood: { l: number; w: number; s: number } | undefined, want: ReturnType<typeof expected>) => {
+    expect(mood).toBeDefined();
+    for (const key of ['l', 'w', 's'] as const) {
+      expect(Math.abs(mood![key] - want[key]), key).toBeLessThanOrEqual(0.03);
+      expect(Math.round(mood![key] * 100) / 100, `${key} has two decimals`).toBe(mood![key]);
+    }
+  };
+  near(r.metal, expected(200, 100, 50, 64)); // colour #c86432, roughness #404040
+  near(r.gloss, expected(90, 60, 40, 255 - 192)); // colour #5a3c28, gloss #c0c0c0
+});
+
+test('uploads: an upload without mood values is backfilled', async ({ page }) => {
+  const metal = [...readFileSync('tests/fixtures/uploads/texture-metal.zip')];
+  const r = await run(page, async () => {}).then(() => page.evaluate(async (bytes) => {
+    const p = await import('/src/uploads/process.ts');
+    const s = await import('/src/uploads/store.ts');
+    const { createLibrary } = await import('/src/uploads/library.ts');
+    const upload = await p.processZip(new File([new Uint8Array(bytes)], 'old.zip'), null as never, () => {}, () => {});
+    const { mood: worked, ...before } = upload; // as saved by v3
+    await s.putUpload({ ...before, id: 'u-0000000b' });
+    const library = await createLibrary();
+    const first = library.mood('u-0000000b');
+    const id = await new Promise<string>((resolve) => library.onMood(resolve));
+    return { first, id, after: library.mood('u-0000000b'), worked };
+  }, metal));
+  expect(r.first).toEqual({ l: 0.5, w: 0.5, s: 0.5 });
+  expect(r.id).toBe('u-0000000b');
+  // Worked out again from the stored WebP maps, so within a step of rounding of the values at upload.
+  for (const key of ['l', 'w', 's'] as const) expect(Math.abs(r.after[key] - r.worked![key]), key).toBeLessThanOrEqual(0.02);
+  // Kept in the store, so a new visit has them at once.
+  const stored = await run(page, async () => {
+    const s = await import('/src/uploads/store.ts');
+    const { createLibrary } = await import('/src/uploads/library.ts');
+    const library = await createLibrary();
+    return { meta: (await s.listUploads()).find((m) => m.id === 'u-0000000b')?.mood, library: library.mood('u-0000000b') };
+  });
+  expect(stored.meta).toEqual(r.after);
+  expect(stored.library).toEqual(r.after);
 });
 
 // The model tests need the app's renderer, which the app puts on window.showroom with the fixture set.
@@ -445,4 +599,227 @@ test('uploads: fillBelowHorizon fills only sky-only images', async ({ page }) =>
   expect(r.fullSame).toBe(true);
   // A little sky just below the middle row doesn't stop the fill.
   expect(r.spillFilled).toBe(true);
+});
+
+test('pieces: the Living room is built from pieces, with lamps and ground', async ({ page }) => {
+  // This one opens the app, then reads the active room's built room through the showroom hook.
+  await page.goto('/#v=2&room=living');
+  await expect(page.locator('#loader')).toHaveClass(/done/);
+  const r = await page.evaluate(() => {
+    type Point = { x: number; y: number; z: number };
+    type Group = { userData: Record<string, unknown>; position: Point; children: Group[] };
+    const built = (window as unknown as {
+      showroom: {
+        rooms: () => {
+          group: Group;
+          pieces: { id: string; type: string; group: Group }[];
+          types: { type: string }[];
+          ground: unknown[];
+          bounds: Record<string, number>;
+          lampPositions: () => Point[];
+        };
+      };
+    }).showroom.rooms();
+    const before = built.lampPositions().map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    const lamp = built.pieces.find((p) => p.id === 'floor-lamp')!.group;
+    lamp.position.x += 1;
+    const after = built.lampPositions().map((p) => ({ x: p.x, y: p.y, z: p.z }));
+    lamp.position.x -= 1;
+    const groups = new Set(built.pieces.map((p) => p.group));
+    return {
+      ids: built.pieces.map((p) => p.id),
+      tagged: built.pieces.every((p) => p.group.userData.piece === p.id),
+      shellUntagged: built.group.children.filter((c) => !groups.has(c)).every((c) => c.userData.piece === undefined),
+      ground: built.ground.length,
+      bounds: built.bounds,
+      before,
+      after,
+      pieceTypes: [...new Set(built.pieces.map((p) => p.type))],
+      types: built.types.map((t) => t.type),
+    };
+  });
+  expect(r.ids).toEqual(['sofa', 'armchair', 'coffee-table', 'rug', 'pouf', 'sideboard', 'floor-lamp', 'dining-table', 'chair-1', 'chair-2', 'chair-3', 'chair-4']);
+  expect(r.tagged).toBe(true);
+  expect(r.shellUntagged).toBe(true);
+  expect(r.ground).toBeGreaterThanOrEqual(1);
+  expect(Object.values(r.bounds).every(Number.isFinite)).toBe(true);
+  expect(r.bounds).toEqual({ x0: -3.5, x1: 3.5, z0: -2.5, z1: 2.5 });
+  expect(r.before).toHaveLength(2);
+  expect(r.after).toHaveLength(2);
+  // Exactly one lamp moved, by +1 on x, and the other stayed put.
+  const moved = r.after.filter((p, i) => Math.abs(p.x - r.before[i].x - 1) < 1e-6 && p.y === r.before[i].y && p.z === r.before[i].z);
+  const still = r.after.filter((p, i) => p.x === r.before[i].x && p.y === r.before[i].y && p.z === r.before[i].z);
+  expect([moved.length, still.length]).toEqual([1, 1]);
+  expect(r.types).toEqual(r.pieceTypes);
+  expect(r.types.filter((t) => t === 'chair')).toHaveLength(1);
+  await expectPiecesOnGround(page);
+});
+
+// Facts about the active room's pieces, after its models have loaded: ids, tags, lamps, and for each piece whether
+// its built place is inside the bounds, and the height of the fixed ground there (a downward ray against
+// built.ground only), next to the piece group's own height.
+const pieceFacts = (page: Page) =>
+  page.evaluate(async () => {
+    type Point = { x: number; y: number; z: number };
+    type Node = { userData: Record<string, unknown>; position: Point; children: Node[]; traverse(fn: (o: Node) => void): void };
+    const built = (window as unknown as {
+      showroom: {
+        rooms: () => {
+          group: Node;
+          pieces: { id: string; type: string; group: Node; home: { x: number; z: number; turn: number } }[];
+          types: { type: string }[];
+          ground: Node[];
+          bounds: { x0: number; x1: number; z0: number; z1: number };
+          lampPositions: () => Point[];
+          models: Promise<string[]>;
+        };
+      };
+    }).showroom.rooms();
+    const failed = await built.models;
+    const { dropBelow } = await import('/src/placement.ts');
+    const b = built.bounds;
+    const groundAt = (x: number, z: number) => {
+      const ys = built.ground
+        .map((mesh) => dropBelow({ x, y: 50, z } as never, mesh as never))
+        .filter((hit): hit is NonNullable<typeof hit> => hit !== null)
+        .map((hit) => hit.y);
+      return ys.length ? Math.max(...ys) : null;
+    };
+    const groups = new Set(built.pieces.map((p) => p.group));
+    return {
+      failed,
+      ids: built.pieces.map((p) => p.id),
+      tagged: built.pieces.every((p) => p.group.userData.piece === p.id),
+      shellUntagged: built.group.children.filter((c) => !groups.has(c)).every((c) => c.userData.piece === undefined),
+      lamps: built.lampPositions().length,
+      types: built.types.map((t) => t.type),
+      pieceTypes: [...new Set(built.pieces.map((p) => p.type))],
+      places: built.pieces.map((p) => ({
+        id: p.id,
+        inside: p.home.x >= b.x0 && p.home.x <= b.x1 && p.home.z >= b.z0 && p.home.z <= b.z1,
+        ground: groundAt(p.home.x, p.home.z),
+        y: p.group.position.y,
+        turn: p.home.turn,
+      })),
+      slots: Object.fromEntries(
+        built.pieces.map((p) => {
+          const slots = new Set<unknown>();
+          p.group.traverse((o) => o.userData.slot && slots.add(o.userData.slot));
+          return [p.id, [...slots]];
+        }),
+      ),
+    };
+  });
+
+// Every piece is built inside the bounds, over fixed ground, at the height of that ground.
+async function expectPiecesOnGround(page: Page) {
+  const r = await pieceFacts(page);
+  for (const place of r.places) {
+    expect(place.inside, `${place.id} inside bounds`).toBe(true);
+    expect(place.ground, `${place.id} over fixed ground`).not.toBeNull();
+    expect(Math.abs(place.y - place.ground!), `${place.id} at ground height`).toBeLessThan(1e-6);
+  }
+  return r;
+}
+
+const openRoom = async (page: Page, room: string) => {
+  await page.goto(`/#v=2&room=${room}`);
+  await expect(page.locator('#loader')).toHaveClass(/done/);
+};
+
+test('pieces: the Bedroom is built from pieces, with three lamps', async ({ page }) => {
+  await openRoom(page, 'bedroom');
+  const r = await expectPiecesOnGround(page);
+  expect(r.failed).toEqual([]);
+  expect(r.ids).toEqual(['bed', 'nightstand-1', 'nightstand-2', 'rug', 'dresser', 'desk', 'desk-chair']);
+  expect(r.tagged).toBe(true);
+  expect(r.shellUntagged).toBe(true);
+  expect(r.lamps).toBe(3);
+  expect(r.types).toEqual(r.pieceTypes);
+  expect(r.slots.bed).toEqual(['woodwork', 'bedding', 'accents']);
+});
+
+test('pieces: the Bathroom is built from pieces, and the wall-mounted items are not pieces', async ({ page }) => {
+  await openRoom(page, 'bathroom');
+  const r = await expectPiecesOnGround(page);
+  expect(r.failed).toEqual([]);
+  expect(r.ids).toEqual(['bathtub', 'toilet', 'vanity']);
+  expect(r.tagged).toBe(true);
+  // The shower, towel rail, towels, wall lamp and mirror stay in the room's own group.
+  expect(r.shellUntagged).toBe(true);
+  expect(r.slots.vanity).toEqual(['vanity', 'countertop']);
+  // Only the fixed wall lamp.
+  expect(r.lamps).toBe(1);
+  // Each wall-mounted item, found by its material or surface, has no piece above it. The vanity is not a lamp.
+  const wall = await page.evaluate(() => {
+    type Node = { userData: Record<string, unknown>; parent: Node | null; material?: unknown; isMesh?: boolean; traverse(fn: (o: Node) => void): void };
+    const built = (window as unknown as {
+      showroom: { rooms: () => { group: Node; pieces: { id: string; lamp: boolean }[]; shade: unknown; mirrors: unknown[] } };
+    }).showroom.rooms();
+    const inPiece = (object: Node) => {
+      for (let o: Node | null = object; o; o = o.parent) if (o.userData.piece) return true;
+      return false;
+    };
+    const found: Record<string, boolean[]> = { towels: [], screen: [], shade: [], mirror: [] };
+    built.group.traverse((o) => {
+      if (!o.isMesh) return;
+      const material = o.material as { transparent?: boolean };
+      if (o.userData.slot === 'towels') found.towels.push(inPiece(o));
+      if (material.transparent) found.screen.push(inPiece(o));
+      if (o.material === built.shade) found.shade.push(inPiece(o));
+      if (built.mirrors.includes(o.material)) found.mirror.push(inPiece(o));
+    });
+    return { found, vanityLamp: built.pieces.find((p) => p.id === 'vanity')!.lamp, lamps: built.pieces.filter((p) => p.lamp).map((p) => p.id) };
+  });
+  for (const [item, inPieces] of Object.entries(wall.found)) {
+    expect(inPieces.length, `${item} meshes`).toBeGreaterThan(0);
+    expect(inPieces.every((inside) => !inside), `${item} is not in a piece`).toBe(true);
+  }
+  expect(wall.vanityLamp).toBe(false);
+  expect(wall.lamps).toEqual([]);
+});
+
+test('pieces: a copy gets its own id and no texture spread overlay', async ({ page }) => {
+  await openRoom(page, 'living');
+  const r = await page.evaluate(async () => {
+    type Node = { userData: Record<string, unknown>; children: Node[]; add(o: Node): void; remove(o: Node): void; clone(): Node; uuid: string };
+    const built = (window as unknown as {
+      showroom: { rooms: () => { pieces: { id: string; type: string; group: Node }[]; types: { type: string; make(id: string): Promise<Node> }[] } };
+    }).showroom.rooms();
+    const source = built.pieces.find((p) => p.id === 'chair-1')!.group;
+    // An overlay as the spread adds one, next to the piece's meshes.
+    const overlay = source.children[0].clone();
+    overlay.userData = { overlay: true };
+    source.add(overlay);
+    const copy = await built.types.find((t) => t.type === 'chair')!.make('chair+1');
+    source.remove(overlay);
+    return {
+      id: copy.userData.piece,
+      overlays: copy.children.filter((c) => c.userData.overlay).length,
+      children: copy.children.length,
+      sourceChildren: source.children.length,
+    };
+  });
+  expect(r.id).toBe('chair+1');
+  expect(r.overlays).toBe(0);
+  expect(r.children).toBe(r.sourceChildren);
+});
+
+test('pieces: the Garden is built from pieces, with rocks, path lights and the table set on the deck', async ({ page }) => {
+  await openRoom(page, 'garden');
+  const r = await expectPiecesOnGround(page);
+  expect(r.failed).toEqual([]);
+  expect(r.ids).toEqual(['path-light-1', 'path-light-2', 'path-light-3', 'path-light-4', 'table-set', 'rock-1', 'rock-2', 'shrub-1', 'planter']);
+  expect(r.tagged).toBe(true);
+  expect(r.shellUntagged).toBe(true);
+  expect(r.lamps).toBe(4);
+  expect(r.types).toEqual(r.pieceTypes);
+  // The rocks keep their Rocks surface and their built turn.
+  expect(r.slots['rock-1']).toEqual(['rocks']);
+  expect(r.slots['rock-2']).toEqual(['rocks']);
+  expect(r.places.find((p) => p.id === 'rock-1')!.turn).toBe(0.6);
+  expect(r.places.find((p) => p.id === 'rock-2')!.turn).toBe(2.1);
+  // The table set stands on the deck, 0.18 m up.
+  expect(r.places.find((p) => p.id === 'table-set')!.y).toBeCloseTo(0.18, 6);
+  expect(r.slots['table-set']).toEqual(['cushions']);
 });
