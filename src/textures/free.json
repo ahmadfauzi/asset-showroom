@@ -98,7 +98,8 @@
       "name": "Dirty Wood Panel",
       "category": "wood",
       "poliigonUrl": "https://www.poliigon.com/texture/dirty-wood-panel-wall-texture/10650",
-      "sizeCm": [250, 250]
+      "sizeCm": [250, 250],
+      "mood": { "l": 0.32, "w": 0.9, "s": 0.66 }
     }
   ]
 }
