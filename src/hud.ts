@@ -34,6 +34,7 @@ export function createHud({
   onModel,
   onPiece,
   onTab,
+  onRecipe,
 }: {
   onSelect: (slot: Slot | null) => void;
   onApply: (texture: AnyTexture) => void;
@@ -42,6 +43,7 @@ export function createHud({
   onModel: (index: number) => void;
   onPiece: (id: string) => void;
   onTab: (tab: Tab) => void; // after a tab button is pressed
+  onRecipe: (key: string) => void; // after a Looks card is pressed
 }) {
   let applied: Partial<Record<Slot, AnyTexture>> = {};
   let selected: Slot | null = null;
@@ -178,7 +180,76 @@ export function createHud({
   });
   const sentence = document.getElementById('mood-sentence')!;
 
+  // The Looks row (PRD 17.5): a card per recipe with a 5-stripe bar of its textures, its name and its time. On narrow
+  // screens the row moves into the tray, where the cards are plain buttons (hud.css).
+  const looks = document.getElementById('looks')!;
+  const cards = looks.querySelector('.cards')!;
+  const cardButtons = new Map<string, { button: HTMLButtonElement; stripes: HTMLElement; name: HTMLElement; subtitle: HTMLElement; slugs: string[] }>();
+  // Each texture's colour for the stripes: the mean colour of its thumbnail, worked out once it has loaded.
+  const colours = new Map<string, string>();
+  const paint = () => {
+    for (const { stripes, slugs } of cardButtons.values()) {
+      [...stripes.children].forEach((stripe, i) => ((stripe as HTMLElement).style.background = colours.get(slugs[i]) ?? ''));
+    }
+  };
+  const SAMPLE = 8;
+  const sampler = Object.assign(document.createElement('canvas'), { width: SAMPLE, height: SAMPLE }).getContext('2d', { willReadFrequently: true });
+  swatchButtons.forEach(({ texture, image }) =>
+    image.decode().then(
+      () => {
+        if (!sampler) return;
+        sampler.clearRect(0, 0, SAMPLE, SAMPLE);
+        sampler.drawImage(image, 0, 0, SAMPLE, SAMPLE);
+        const { data } = sampler.getImageData(0, 0, SAMPLE, SAMPLE);
+        const mean = [0, 1, 2].map((c) => {
+          let sum = 0;
+          for (let i = c; i < data.length; i += 4) sum += data[i];
+          return Math.round(sum / (SAMPLE * SAMPLE));
+        });
+        colours.set(texture.slug, `rgb(${mean.join(' ')})`);
+        paint();
+      },
+      () => {},
+    ),
+  );
+  const narrowScreen = matchMedia('(max-width: 900px)');
+  const placeLooks = () => {
+    if (narrowScreen.matches) document.getElementById('tray')!.insertBefore(looks, document.getElementById('chip'));
+    else document.querySelector('#daylight .presets')!.after(looks);
+  };
+  narrowScreen.addEventListener('change', placeLooks);
+  placeLooks();
+
   return {
+    // Shows the room's recipes as cards. `stripes` are the slugs of the textures the card's bar shows, up to 5.
+    // A card is marked with aria-pressed while the room matches its recipe. No cards hides the row.
+    setRecipes(list: { key: string; name: string; subtitle: string; stripes: string[]; selected: boolean }[]) {
+      looks.hidden = !list.length;
+      for (const [key, { button }] of cardButtons) if (!list.some((card) => card.key === key)) (button.remove(), cardButtons.delete(key));
+      for (const card of list) {
+        let entry = cardButtons.get(card.key);
+        if (!entry) {
+          const button = element('button', 'look');
+          button.type = 'button';
+          const stripes = element('span', 'stripes');
+          stripes.setAttribute('aria-hidden', 'true');
+          const name = element('span', 'name');
+          const subtitle = element('span', 'subtitle');
+          button.append(stripes, name, subtitle);
+          button.addEventListener('click', () => onRecipe(card.key));
+          cards.append(button);
+          entry = { button, stripes, name, subtitle, slugs: [] };
+          cardButtons.set(card.key, entry);
+        }
+        entry.name.textContent = card.name;
+        entry.subtitle.textContent = card.subtitle;
+        entry.button.setAttribute('aria-pressed', String(card.selected));
+        entry.slugs = card.stripes.slice(0, 5);
+        while (entry.stripes.children.length < entry.slugs.length) entry.stripes.append(element('span'));
+        while (entry.stripes.children.length > entry.slugs.length) entry.stripes.lastElementChild!.remove();
+      }
+      paint();
+    },
     // Settles when each thumbnail has loaded or failed.
     thumbnails: swatchButtons.map(({ image }) => image.decode()),
     // A ring on the swatch while its texture loads. null hides it.

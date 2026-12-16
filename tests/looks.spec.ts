@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// App tests for the mood meter (PRD 17.6), against the fixture set. Recipes (17.5) join this file in Task 9.
+// App tests for the mood meter (PRD 17.6) and recipes (17.5), against the fixture set.
 
 const open = async (page: Page, hash = '') => {
   const errors: string[] = [];
@@ -59,9 +59,9 @@ test('the meter changes when a surface or the time changes', async ({ page }) =>
   const night = await tiles(page);
   expect(night.moody).toBeGreaterThan(day.moody);
   expect(night.bright).toBeLessThan(day.bright);
-  // The plan expects Moody to win at night. With the Task 7 weights the fixture Living room at 21:00 reads
-  // cozy 50, moody 48 (worked out in Node), so the winner check waits for the Task 9 tuning:
-  // await expect(page.locator('#mood-moody')).toHaveAttribute('aria-current', 'true');
+  // Which mood wins here is not checked. With the lamps fully on, Cozy is W × S and Moody is 1 − L, so GLOW_BASE and
+  // GLOW_SPAN can't change the winner, and this room (default textures, walnut floor) reads about cozy 50, moody 48.
+  // Moody winning after dark is checked with the Moody recipes in "each fixture recipe reads its own mood" (Task 9).
 });
 
 test('the meter reads the new area when a piece is removed or added', async ({ page }) => {
@@ -169,4 +169,179 @@ test('the bars do not animate with reduced motion', async ({ page }) => {
   await open(page);
   const transition = await page.locator('#mood .bar span').first().evaluate((node) => getComputedStyle(node).transitionDuration);
   expect(transition).toMatch(/^0s/);
+});
+
+const look = (page: Page, name: string) => page.locator('#looks .look', { hasText: name });
+const ROOM_KEYS = ['living', 'bedroom', 'bathroom', 'garden'] as const;
+const steps = (page: Page) => page.evaluate(() => (window as any).showroom.steps() as number);
+const textureOf = (hashText: string, slot: string) => hashText.match(new RegExp(`[#&]${slot}=([^&]*)`))?.[1];
+
+test('a recipe sets textures and time in one undo step', async ({ page }) => {
+  const errors = await open(page, '#v=2&room=living');
+  await expect(look(page, 'Cozy')).toBeVisible();
+  await expect(look(page, 'Cozy')).toHaveAttribute('aria-pressed', 'false');
+  const recipe = await page.evaluate(async () => (await import('/src/textures/fixture.json')).default.recipes.living.cozy);
+  const before = await hash(page);
+  const stepsBefore = await steps(page);
+  await look(page, 'Cozy').click();
+  await expect.poll(() => hash(page)).toContain('t=18.5');
+  const after = await hash(page);
+  for (const [slot, slug] of Object.entries(recipe.textures)) expect(textureOf(after, slot), slot).toBe(slug);
+  // It changed at least the floor or the walls.
+  expect(['floor', 'walls'].some((slot) => textureOf(after, slot) !== textureOf(before, slot))).toBe(true);
+  await expect(page.locator('#daylight .clock')).toHaveText('18:30');
+  expect(await steps(page)).toBe(stepsBefore + 1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => hash(page)).toBe(before);
+  await expect(page.locator('#daylight .clock')).toHaveText('12:00');
+  expect(errors).toEqual([]);
+});
+
+test('a recipe leaves furniture, models and snow alone', async ({ page }) => {
+  test.slow();
+  const errors = await open(page, '#v=2&room=garden&fr=planter&snow=1');
+  await upload(page, 'model-glb.zip');
+  await tab(page, 'Uploads').click();
+  await expect(uploadSwatches(page)).toHaveCount(1, { timeout: 150_000 });
+  await uploadSwatches(page).locator('.swatch').click();
+  await expect.poll(() => page.evaluate(() => (window as any).showroom.placed().length)).toBe(1);
+  await page.keyboard.press('Escape');
+  const keep = async () => {
+    const text = await hash(page);
+    return { furniture: text.match(/[#&]f[ra]?=[^&]*/g), models: text.match(/[#&]m=[^&]*/g), snow: text.match(/[#&]snow=[^&]*/g) };
+  };
+  const before = await keep();
+  expect(before.furniture).toEqual(['&fr=planter']);
+  expect(before.models).toHaveLength(1);
+  expect(before.snow).toEqual(['&snow=1']);
+  for (const name of ['Cozy', 'Bright', 'Moody']) {
+    await look(page, name).click();
+    await expect(look(page, name)).toHaveAttribute('aria-pressed', 'true');
+    expect(await keep()).toEqual(before);
+  }
+  await expect(page.locator('#snow')).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('a recipe puts the drawn sky back over an HDRI', async ({ page }) => {
+  test.slow();
+  const errors = await open(page, '#v=2&room=garden');
+  await upload(page, 'hdri-hdr.zip');
+  await tab(page, 'Uploads').click();
+  await expect(uploadSwatches(page).locator('.swatch')).toBeEnabled({ timeout: 150_000 });
+  await uploadSwatches(page).locator('.swatch').click();
+  await expect.poll(() => hash(page)).toMatch(/sky=u-[0-9a-f]{8}/);
+  // Under an HDRI no card is selected, since a card would put the drawn sky back.
+  await expect(page.locator('#looks .look[aria-pressed="true"]')).toHaveCount(0);
+  await look(page, 'Cozy').click();
+  await expect.poll(() => hash(page)).not.toContain('sky=');
+  await expect(page.locator('.time input')).toHaveAttribute('aria-label', 'Time of day');
+  await expect(page.locator('#daylight .presets button').first()).toBeEnabled();
+  await expect(page.locator('#daylight .clock')).toHaveText('18:30');
+  await expect(look(page, 'Cozy')).toHaveAttribute('aria-pressed', 'true');
+  // Undo brings the HDRI back.
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => hash(page)).toMatch(/sky=u-[0-9a-f]{8}/);
+  expect(errors).toEqual([]);
+});
+
+test('a recipe card is selected only while the room matches', async ({ page }) => {
+  await open(page, '#v=2&room=living');
+  await look(page, 'Cozy').click();
+  await expect(look(page, 'Cozy')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#looks .look[aria-pressed="true"]')).toHaveCount(1);
+  const recipe = await page.evaluate(async () => (await import('/src/textures/fixture.json')).default.recipes.living.cozy);
+  const floor = recipe.textures.floor as string;
+  // Another floor breaks the match. The recipe's floor again brings it back.
+  await slot(page, 'Floor').click();
+  const other = floor === 'walnut-fixture' ? 'Oak Fixture' : 'Walnut Fixture';
+  await tab(page, 'Wood').click();
+  await page.locator(`#swatches .swatch[title="${other}"]`).click();
+  await expect(page.locator('#looks .look[aria-pressed="true"]')).toHaveCount(0);
+  const name = await page.evaluate(async (slug) => (await import('/src/textures/fixture.json')).default.textures.find((t: any) => t.slug === slug).name, floor);
+  await tab(page, floor.includes('marble') || floor.includes('concrete') ? 'Stone' : 'Wood').click();
+  await page.locator(`#swatches .swatch[title="${name}"]`).click();
+  await expect(look(page, 'Cozy')).toHaveAttribute('aria-pressed', 'true');
+  // So does another time, from the slider or a preset.
+  await preset(page, 'Midday').click();
+  await expect(look(page, 'Cozy')).toHaveAttribute('aria-pressed', 'false');
+});
+
+// The tuning test (PRD 17.11): with the fixture set's known colours, each recipe reads its own mood in every room.
+test('each fixture recipe reads its own mood', async ({ page }) => {
+  test.slow();
+  for (const room of ROOM_KEYS) {
+    await open(page, `#v=2&room=${room}`);
+    // The rocks carry a surface, so their area counts once the models are in.
+    await page.waitForFunction(() => (window as any).showroom.rooms().models.then(() => true));
+    for (const name of ['Cozy', 'Bright', 'Moody']) {
+      await look(page, name).click();
+      await expect(look(page, name)).toHaveAttribute('aria-pressed', 'true');
+      // Wait for every surface to have its texture, so none counts with its placeholder.
+      await expect.poll(() => page.evaluate(() => (window as any).showroom.settled())).toBe(true);
+      const mood = name.toLowerCase();
+      await expect(page.locator(`#mood-${mood}`), `${room}/${mood}`).toHaveAttribute('aria-current', 'true');
+      const values = await tiles(page);
+      expect(values.cozy + values.bright + values.moody, `${room}/${mood}`).toBe(100);
+    }
+  }
+});
+
+// The free set's recipes, read with the free set's mood values and each room's surface areas (the areas don't
+// depend on the set). This is the check that stops Task 9 if the free set is too narrow to give each look its mood.
+test('free recipes read their own mood', async ({ page }) => {
+  test.slow();
+  for (const room of ROOM_KEYS) {
+    await open(page, `#v=2&room=${room}`);
+    await page.waitForFunction(() => (window as any).showroom.rooms().models.then(() => true));
+    const result = await page.evaluate(async (key) => {
+      const free = (await import('/src/textures/free.json')).default as any;
+      const { moodOfColour, read } = await import('/src/mood.ts');
+      const { lightAt } = await import('/src/daylight.ts');
+      const { PLACEHOLDER } = await import('/src/room.ts');
+      const { untextured } = await import('/src/rooms/parts.ts');
+      const { RECIPE_KEYS } = await import('/src/recipes.ts');
+      const showroom = (window as any).showroom;
+      const surfaces = showroom.moodSurfaces() as { slot: string; slotName: string; area: number }[];
+      return RECIPE_KEYS.map((name: string) => {
+        const recipe = free.recipes[key][name];
+        const list = surfaces.map((s) => {
+          const slug = recipe.textures[s.slot] ?? free.defaults[key]?.[s.slot];
+          const texture = free.textures.find((t: any) => t.slug === slug);
+          // A surface the free set has no texture for (the Garden's Ground) keeps its placeholder's values.
+          const mood = texture?.mood ?? moodOfColour((PLACEHOLDER as any)[s.slot], untextured(s.slot as never).roughness);
+          return { slot: s.slot, slotName: s.slotName, textureName: texture?.name ?? 'Plain colour', area: s.area, ...mood };
+        });
+        return { name, reading: read(list, { ...lightAt(recipe.time), hdri: false, hours: recipe.time }) };
+      });
+    }, room);
+    for (const { name, reading } of result) {
+      expect(reading.winner, `${room}/${name}: ${JSON.stringify(reading)}`).toBe(name);
+      expect(reading.cozy + reading.bright + reading.moody).toBe(100);
+    }
+  }
+});
+
+test('at 375 px the recipes are buttons in the tray and nothing overlaps', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, '#v=2&room=living');
+  const cards = page.locator('#tray #looks .look');
+  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveText(['Cozy', 'Bright', 'Moody']);
+  await expect(page.locator('#tray #looks .stripes').first()).toBeHidden();
+  const boxes = await Promise.all([0, 1, 2].map(async (i) => (await cards.nth(i).boundingBox())!));
+  const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+    a.y + a.height <= b.y || b.y + b.height <= a.y || a.x + a.width <= b.x || b.x + b.width <= a.x;
+  for (const [i, box] of boxes.entries()) {
+    expect(box.width).toBeGreaterThan(40);
+    expect(box.x + box.width).toBeLessThanOrEqual(375);
+    for (const other of boxes.slice(i + 1)) expect(apart(box, other)).toBe(true);
+    for (const selector of ['#tabs', '#chip', '#tray .time', '#mood', '#toolbar']) {
+      const o = (await page.locator(selector).boundingBox())!;
+      expect(apart(box, o), selector).toBe(true);
+    }
+  }
+  await cards.first().click();
+  await expect.poll(() => hash(page)).toContain('t=18.5');
+  await expect(cards.first()).toHaveAttribute('aria-pressed', 'true');
 });

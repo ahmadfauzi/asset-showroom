@@ -88,6 +88,52 @@ test('mood values are written into a manifest, keeping the rest of it and its la
   }
 });
 
+test('build: recipes are valid in every set', async () => {
+  const { recipeErrors } = await import('../scripts/recipes.mjs');
+  const rooms = JSON.parse(readFileSync(join(root, 'src/rooms.json'), 'utf8'));
+  const slots = JSON.parse(readFileSync(join(root, 'src/textures/slots.json'), 'utf8'));
+  for (const set of ['free', 'fixture', 'premium']) {
+    const manifest = JSON.parse(readFileSync(join(root, `src/textures/${set}.json`), 'utf8'));
+    // The premium set has no textures yet, so it has no recipes either.
+    if (!manifest.textures.length) continue;
+    expect(recipeErrors(manifest, rooms, slots), set).toEqual([]);
+    for (const room of Object.keys(rooms)) expect(Object.keys(manifest.recipes[room]), `${set}/${room}`).toEqual(['cozy', 'bright', 'moody']);
+  }
+});
+
+test('the texture script stops on a bad recipe, naming the room, recipe and surface', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'recipe-check-'));
+  try {
+    mkdirSync(join(dir, 'src/textures'), { recursive: true });
+    cpSync(join(root, 'src/textures/slots.json'), join(dir, 'src/textures/slots.json'));
+    cpSync(join(root, 'src/rooms.json'), join(dir, 'src/rooms.json'));
+    const manifest = JSON.parse(readFileSync(join(root, 'src/textures/fixture.json'), 'utf8'));
+    manifest.recipes.living.cozy.textures.ground = 'grass-fixture'; // the Living room has no Ground
+    manifest.recipes.bedroom.bright.textures.floor = 'ghost-fixture'; // not in the set
+    manifest.recipes.bathroom.moody.textures.countertop = 'oak-fixture'; // wood, and the Countertop takes stone only
+    manifest.recipes.garden.cozy.time = 19; // not Cozy's time
+    delete manifest.recipes.garden.moody;
+    writeFileSync(join(dir, 'src/textures/fixture.json'), JSON.stringify(manifest));
+
+    const run = spawnSync('node', [join(root, 'scripts/build-textures.mjs'), 'fixture'], { cwd: dir, encoding: 'utf8' });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('living/cozy/ground: the room has no ground surface');
+    expect(run.stderr).toContain('bedroom/bright/floor: "ghost-fixture" is not in the fixture set');
+    expect(run.stderr).toContain("bathroom/moody/countertop: \"oak-fixture\" is wood, which countertop doesn't accept");
+    expect(run.stderr).toContain('garden/cozy: time is 19, not 18.5');
+    expect(run.stderr).toContain('garden/moody: no recipe');
+    // A recipe that leaves surfaces out is fine.
+    expect(run.stderr).not.toContain('living/bright');
+
+    // With a slug the set check is skipped, recipes included.
+    const one = spawnSync('node', [join(root, 'scripts/build-textures.mjs'), 'fixture', 'oak-fixture'], { cwd: dir, encoding: 'utf8' });
+    expect(one.stderr).not.toContain('recipe');
+    expect(one.stderr).not.toContain('living/cozy');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the texture script rejects an unknown set', () => {
   const run = spawnSync('node', ['scripts/build-textures.mjs', 'gold'], { cwd: root, encoding: 'utf8' });
   expect(run.status).toBe(1);
