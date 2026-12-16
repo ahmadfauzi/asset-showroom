@@ -27,6 +27,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import manifest from '@manifest';
+import { surfaceAreas } from './areas';
 import { createDaylight, DEFAULT_TIME } from './daylight';
 import type { createFurniture } from './furniture/edit';
 import { emptyFurniture, FURNITURE_DRAG_TYPE, unchanged, type FurnitureState } from './furniture/state';
@@ -34,8 +35,9 @@ import type { createFurnitureTab } from './furniture/tab';
 import type { renderThumb } from './furniture/thumbs';
 import { commit as record, createHistory, redo as stepForward, undo as stepBack, type History } from './history';
 import { createHud, DRAG_TYPE } from './hud';
+import { moodOfColour, read, roomSurfaces, type Reading } from './mood';
 import { createPlacements, endDrag, fallback, holdDrag, inside, pieceOf, surfaceAt, type DragHandlers, type Placed } from './placement';
-import { accepts, fits, ROOMS, SLOT_NAMES, type RoomKey, type Slot } from './room';
+import { accepts, fits, PLACEHOLDER, ROOMS, SLOT_NAMES, type RoomKey, type Slot } from './room';
 import { buildRoom, type BuiltRoom } from './rooms/index';
 import { untextured, type Piece } from './rooms/parts';
 import { createSnow } from './snow';
@@ -208,12 +210,17 @@ if (!gl) {
   const addPiece = (type: string, ray: Ray) => {
     const session = active;
     editing().then(
-      (edit) => session === active && edit.add(type, ray).then(() => lampsChanged(session)),
+      (edit) => void (session === active && edit.add(type, ray).then(() => lampsChanged(session))),
       (error) => console.error(error),
     );
   };
   // The lamp lights follow the room's lamps as pieces move, go or come back. The number of lights stays the same.
-  const lampsChanged = (session: RoomSession) => session === active && daylight.setLamps(session.built.lampPositions());
+  // Every furniture change comes through here, so the mood meter reads the new surface areas too.
+  const lampsChanged = (session: RoomSession) => {
+    if (session !== active) return;
+    daylight.setLamps(session.built.lampPositions());
+    updateMood();
+  };
   // Makes a room's furniture match its state, at once if the editing code is in. Settles when added copies are in.
   const applyFurniture = (session: RoomSession) => {
     const run = (edit: Furniture) => {
@@ -285,6 +292,50 @@ if (!gl) {
     onPiece: (id) => void editing().then((edit) => edit.select(id)),
     onTab: (tab) => tab === 'furniture' && void showTypes(),
   });
+
+  // The mood meter (PRD 17.6). Each surface counts with the texture on it, or its placeholder colour until one is
+  // in, and with its area in the room now, pieces included. Placed models have no surface, so they don't count.
+  const moodSurfaces = (session: RoomSession) => {
+    const areas = surfaceAreas(session.built.group);
+    return roomSurfaces(
+      (ROOMS[session.built.key].slots as Slot[]).map((slot) => {
+        const texture = session.current[slot] ?? (session.latest[slot] ? findTexture(session.latest[slot]) : undefined);
+        return {
+          slot,
+          slotName: SLOT_NAMES[slot],
+          area: areas[slot],
+          shown: texture && {
+            name: texture.name,
+            mood: 'uploaded' in texture ? library.mood(texture.slug) : texture.mood,
+            ready: session.current[slot] === texture,
+          },
+          placeholder: moodOfColour(PLACEHOLDER[slot], untextured(slot).roughness),
+        };
+      }),
+    );
+  };
+  const readMood = (): Reading =>
+    read(moodSurfaces(active), { d: daylight.sunHeight(), lamps: daylight.lampFactor(), hdri: daylight.hdri(), hours: daylight.hours() });
+  // At most 10 readings a second, during a preset or a slider drag too (PRD 17.6). A change inside the wait is
+  // read when it ends, so the last change always shows.
+  const MOOD_GAP_MS = 100;
+  let moodTimer = 0;
+  let moodAt = -Infinity;
+  const updateMood = () => {
+    if (moodTimer) return;
+    moodTimer = window.setTimeout(
+      () => {
+        moodTimer = 0;
+        moodAt = performance.now();
+        hud.setMood(readMood());
+      },
+      Math.max(0, moodAt + MOOD_GAP_MS - performance.now()),
+    );
+  };
+  // The time, each step of a preset, the slider, the sky and the lamps all come through the daylight.
+  daylight.onChange(updateMood);
+  // An older upload's mood values are worked out after it loads.
+  library.onMood(updateMood);
 
   const raycaster = new Raycaster();
   const pointer = new Vector2();
@@ -734,6 +785,9 @@ if (!gl) {
         present: () =>
           presentPieces().map((p) => ({ id: p.id, type: p.type, x: p.group.position.x, z: p.group.position.z, y: p.group.position.y, turn: p.group.rotation.y })),
         steps: () => active.history.past.length,
+        // The mood meter's surfaces (texture names, values and area weights) and its reading now.
+        moodSurfaces: () => moodSurfaces(active),
+        reading: () => readMood(),
         controls,
         pieceAt: (x: number, y: number) => pieceOf(hitAt({ clientX: x, clientY: y } as MouseEvent)?.object ?? null),
       },
@@ -931,13 +985,17 @@ if (!gl) {
     material.needsUpdate = true;
     delete session.latest[slot];
     delete session.current[slot];
-    if (session === active) hud.setTexture(slot);
+    if (session === active) {
+      hud.setTexture(slot);
+      updateMood();
+    }
   };
 
   // The last texture picked for a slot wins, even if an earlier one finishes loading later. A texture that
   // finishes after a room switch still lands on the room it was picked in.
   const applyTexture = async (session: RoomSession, slot: Slot, texture: AnyTexture, dropPoint?: Vector3) => {
     session.latest[slot] = texture.slug;
+    if (session === active && !session.current[slot]) updateMood(); // the sentence names the texture on its way
     // A texture that isn't loaded yet shows a progress ring on its swatch until it is (PRD 6.11 step 4).
     if (!ready.has(texture.slug)) {
       waiting.add(texture.slug);
@@ -965,7 +1023,10 @@ if (!gl) {
     if (session.latest[slot] !== texture.slug) return;
     apply(session.built.materials[slot]!, maps);
     session.current[slot] = texture;
-    if (session === active) hud.setTexture(slot, texture);
+    if (session === active) {
+      hud.setTexture(slot, texture);
+      updateMood();
+    }
   };
 
   // A room opens with its defaults. The room in the link also takes the link's textures, time, snow and furniture
@@ -993,7 +1054,13 @@ if (!gl) {
       snow,
       // The link's sky, if it is an HDRI in this browser. The loader waits for it (PRD 16.11).
       sky: fromLink && link.sky && library.get(link.sky.id)?.kind === 'hdri' ? link.sky : null,
-      loads: [built.models.then((failed) => failed.length && session === active && toolbar.toast("Couldn't load some decor. The room still works."))],
+      loads: [
+        built.models.then((failed) => {
+          // Models that carry a surface, such as the rocks, change the surface areas once they are in.
+          if (session === active) updateMood();
+          if (failed.length && session === active) toolbar.toast("Couldn't load some decor. The room still works.");
+        }),
+      ],
       placed: [],
       furniture: fromLink ? structuredClone(link.furniture) : emptyFurniture(),
     };
@@ -1048,6 +1115,7 @@ if (!gl) {
     uploadsTab.setRoom(key);
     showSnow();
     save();
+    updateMood();
     if (loaderDone && gtao.enabled) frame = 0;
   };
 

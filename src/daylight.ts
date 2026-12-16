@@ -147,9 +147,12 @@ export function createDaylight(scene: Scene, renderer: WebGLRenderer, reducedMot
 
   let time = DEFAULT_TIME;
   let tween: { from: number; to: number; start: number } | null = null;
+  // Told after every change to the light: the time (each step of a preset too), the sky, the room and the lamps.
+  const changeListeners = new Set<() => void>();
 
   function setTime(hours: number) {
     time = MathUtils.clamp(hours, 6, 22);
+    for (const listener of changeListeners) listener();
     clock.textContent = format(time);
     for (const { button, hours } of presetButtons) button.setAttribute('aria-pressed', String(hours === time));
     // The HDRI sets the light. The time is still kept for the link and for when the drawn sky comes back.
@@ -340,6 +343,15 @@ export function createDaylight(scene: Scene, renderer: WebGLRenderer, reducedMot
     sunHeight: () => (hdri ? hdriStrength(hdri.sun) : sunStrength(sunElevation(time))),
     // The lamps for the mood meter, 0 to 1: how far on they are now. 0 under an HDRI, where the lamps are off.
     lampFactor: () => (hdri ? 0 : lampsOnAt(time)),
+    // The time the sun is at now, part-way through a preset too. target() is where it is going.
+    hours: () => time,
+    // Whether an uploaded HDRI lights the room now. While one is still loading, the drawn sky does.
+    hdri: () => !!hdri,
+    // Calls back after every change to the light. Returns a function that stops it.
+    onChange(callback: () => void) {
+      changeListeners.add(callback);
+      return () => changeListeners.delete(callback);
+    },
     // Call once per frame.
     update() {
       if (environmentDirty) {

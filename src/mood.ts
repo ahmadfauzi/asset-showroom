@@ -103,3 +103,40 @@ export function read(surfaces: Surface[], light: Light): Reading {
 
   return { cozy, bright, moody, winner, runnerUp, sentence };
 }
+
+export type Mood = { l: number; w: number; s: number };
+// An upload's base softness, and a surface with no texture: there is no category (PRD 17.6).
+const NO_CATEGORY_SOFTNESS = 0.5;
+
+// The values of a plain colour, such as a surface's placeholder before its texture is in (PRD 17.6): the same
+// lightness and warmth sums as the build scripts use on a colour map, and half its roughness plus half the base
+// softness for no category. `hex` is a #rrggbb colour.
+export function moodOfColour(hex: string, roughness: number): Mood {
+  const value = Number.parseInt(hex.replace('#', ''), 16);
+  const [r, g, b] = Number.isFinite(value) ? [(value >> 16) & 255, (value >> 8) & 255, value & 255] : [128, 128, 128];
+  const round = (x: number) => Math.round(clamp01(x) * 100) / 100;
+  return {
+    l: round((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255),
+    w: round(0.5 + (r - b) / WARMTH_DIVISOR),
+    s: round(0.5 * clamp01(roughness) + 0.5 * NO_CATEGORY_SOFTNESS),
+  };
+}
+
+// What a surface shows now, for the meter: the texture on it, or the one still loading for it, or nothing.
+// `ready` is false while the texture's maps are still loading, so the surface counts with its placeholder's values.
+export type Shown = { name: string; mood: Mood | undefined; ready: boolean } | undefined;
+
+// The name the sentence gives a surface that has no texture, such as a surface the set has no default for.
+export const PLAIN_NAME = 'Plain colour';
+
+// The meter's list of surfaces for a room (PRD 17.6): each surface's texture name and mood values, and its area
+// weight in square metres. A surface with no texture, or one still loading, counts with its placeholder's values.
+// A texture with no mood values yet (an older upload) reads as neutral.
+export function roomSurfaces(
+  slots: { slot: string; slotName: string; area: number | undefined; shown: Shown; placeholder: Mood }[],
+): Surface[] {
+  return slots.map(({ slot, slotName, area, shown, placeholder }) => {
+    const mood = !shown || !shown.ready ? placeholder : (shown.mood ?? { l: NEUTRAL, w: NEUTRAL, s: NEUTRAL });
+    return { slot, slotName, textureName: shown?.name ?? PLAIN_NAME, area: area ?? 0, l: mood.l, w: mood.w, s: mood.s };
+  });
+}
