@@ -986,3 +986,36 @@ test('mood: the surface list uses the texture, the placeholder while it loads, a
   expect(reading.cozy + reading.bright + reading.moody).toBe(100);
   expect(reading.sentence).not.toMatch(/NaN|undefined/);
 });
+
+// Task 9: recipes (PRD 17.5). Pure, so these run in Node.
+test('recipes: matches and changes', async () => {
+  const r = await import('../src/recipes.ts');
+  const cozy = { time: 18.5, textures: { floor: 'oak-fixture', walls: 'clay-fixture' } };
+  const room = { floor: 'oak-fixture', walls: 'clay-fixture', rugs: 'velvet-fixture' };
+  expect(r.matches(cozy, room, 18.5)).toBe(true);
+  // Within 0.01 h of the recipe's time, and not past it.
+  expect(r.matches(cozy, room, 18.509)).toBe(true);
+  expect(r.matches(cozy, room, 18.52)).toBe(false);
+  expect(r.matches(cozy, room, Number.NaN)).toBe(false);
+  // Every listed surface has to agree. Surfaces the recipe leaves out don't count.
+  expect(r.matches(cozy, { ...room, walls: 'plaster-fixture' }, 18.5)).toBe(false);
+  expect(r.matches(cozy, { floor: 'oak-fixture' }, 18.5)).toBe(false);
+  expect(r.matches(cozy, { ...room, rugs: 'linen-fixture' }, 18.5)).toBe(true);
+  // A recipe with no textures matches on the time alone.
+  expect(r.matches({ time: 12, textures: {} }, room, 12)).toBe(true);
+  expect(r.matches({ time: 12, textures: {} }, room, 21)).toBe(false);
+  // changes lists only the surfaces that would change, with their new texture.
+  expect(r.changes(cozy, { floor: 'walnut-fixture', walls: 'clay-fixture' })).toEqual({ floor: 'oak-fixture' });
+  expect(r.changes(cozy, room)).toEqual({});
+  expect(r.changes(cozy, {})).toEqual({ floor: 'oak-fixture', walls: 'clay-fixture' });
+  expect(r.changes({ time: 21, textures: {} }, room)).toEqual({});
+  expect(Object.keys(r.RECIPE_NAMES)).toEqual(r.RECIPE_KEYS);
+  expect(r.RECIPE_SUBTITLES).toEqual({ cozy: 'golden hour', bright: 'midday', moody: 'after dark' });
+});
+
+test('recipes: the app and the set check agree on the times', async () => {
+  const script = await import('../scripts/recipes.mjs');
+  const app = await import('../src/recipes.ts');
+  expect(app.RECIPE_TIMES).toEqual(script.RECIPE_TIMES);
+  expect(app.RECIPE_TIMES).toEqual({ cozy: 18.5, bright: 12, moody: 21 });
+});

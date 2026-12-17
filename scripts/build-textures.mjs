@@ -1,6 +1,6 @@
 // Builds KTX2 maps and a thumbnail for each texture in a set. See docs/PRD.md section 7.3.
 // Usage: npm run textures -- <free|premium|fixture> [slug]
-// With a slug, only that texture is built and the slot checks are skipped.
+// With a slug, only that texture is built and the slot and recipe checks are skipped.
 // Each built texture's mood values (PRD 17.6) are written into the set's manifest.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { moodValues, writeMoods } from './mood-values.mjs';
+import { recipeErrors } from './recipes.mjs';
 
 const MAPS = {
   color: /BaseColor|_COL_/,
@@ -50,6 +51,9 @@ if (!only) {
       }
     }
   }
+
+  // Each room's Cozy, Bright and Moody recipes (PRD 17.5). The premium set has no textures yet, so no recipes.
+  if (manifest.textures.length) errors.push(...recipeErrors(manifest, rooms, slots));
 }
 
 const jobs = [];

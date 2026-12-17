@@ -48,5 +48,152 @@
     { "slug": "clay-fixture", "name": "Clay Fixture", "category": "wall", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.53, "w": 1, "s": 0.65 } },
     { "slug": "grass-fixture", "name": "Grass Fixture", "category": "ground", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.45, "w": 0.79, "s": 0.65 } },
     { "slug": "snow-fixture", "name": "Snow Fixture", "category": "ground", "poliigonUrl": "https://www.poliigon.com/", "sizeCm": [200, 200], "mood": { "l": 0.96, "w": 0.46, "s": 0.65 } }
-  ]
+  ],
+  "recipes": {
+    "living": {
+      "cozy": {
+        "time": 18.5,
+        "textures": {
+          "floor": "oak-fixture",
+          "featureWall": "clay-fixture",
+          "walls": "clay-fixture",
+          "slatWall": "walnut-fixture",
+          "upholstery": "linen-fixture",
+          "accents": "linen-fixture",
+          "rugs": "linen-fixture",
+          "woodwork": "walnut-fixture"
+        }
+      },
+      "bright": {
+        "time": 12,
+        "textures": {
+          "floor": "marble-fixture",
+          "featureWall": "plaster-fixture",
+          "walls": "plaster-fixture",
+          "upholstery": "linen-fixture",
+          "accents": "linen-fixture",
+          "rugs": "linen-fixture"
+        }
+      },
+      "moody": {
+        "time": 21,
+        "textures": {
+          "floor": "walnut-fixture",
+          "featureWall": "concrete-fixture",
+          "walls": "concrete-fixture",
+          "slatWall": "walnut-fixture",
+          "upholstery": "velvet-fixture",
+          "accents": "velvet-fixture",
+          "rugs": "velvet-fixture",
+          "woodwork": "walnut-fixture"
+        }
+      }
+    },
+    "bedroom": {
+      "cozy": {
+        "time": 18.5,
+        "textures": {
+          "floor": "oak-fixture",
+          "featureWall": "clay-fixture",
+          "walls": "clay-fixture",
+          "bedding": "linen-fixture",
+          "accents": "linen-fixture",
+          "rugs": "linen-fixture",
+          "woodwork": "walnut-fixture"
+        }
+      },
+      "bright": {
+        "time": 12,
+        "textures": {
+          "floor": "marble-fixture",
+          "featureWall": "plaster-fixture",
+          "walls": "plaster-fixture",
+          "bedding": "linen-fixture",
+          "accents": "linen-fixture",
+          "rugs": "linen-fixture"
+        }
+      },
+      "moody": {
+        "time": 21,
+        "textures": {
+          "floor": "walnut-fixture",
+          "featureWall": "concrete-fixture",
+          "walls": "concrete-fixture",
+          "bedding": "velvet-fixture",
+          "accents": "velvet-fixture",
+          "rugs": "velvet-fixture",
+          "woodwork": "walnut-fixture"
+        }
+      }
+    },
+    "bathroom": {
+      "cozy": {
+        "time": 18.5,
+        "textures": {
+          "floor": "oak-fixture",
+          "walls": "clay-fixture",
+          "showerWall": "clay-fixture",
+          "vanity": "walnut-fixture",
+          "countertop": "concrete-fixture",
+          "towels": "linen-fixture"
+        }
+      },
+      "bright": {
+        "time": 12,
+        "textures": {
+          "floor": "marble-fixture",
+          "walls": "plaster-fixture",
+          "showerWall": "marble-fixture",
+          "countertop": "marble-fixture",
+          "towels": "linen-fixture"
+        }
+      },
+      "moody": {
+        "time": 21,
+        "textures": {
+          "floor": "walnut-fixture",
+          "walls": "concrete-fixture",
+          "showerWall": "concrete-fixture",
+          "vanity": "walnut-fixture",
+          "countertop": "concrete-fixture",
+          "towels": "velvet-fixture"
+        }
+      }
+    },
+    "garden": {
+      "cozy": {
+        "time": 18.5,
+        "textures": {
+          "ground": "grass-fixture",
+          "path": "concrete-fixture",
+          "deck": "oak-fixture",
+          "fence": "walnut-fixture",
+          "rocks": "concrete-fixture",
+          "cushions": "linen-fixture"
+        }
+      },
+      "bright": {
+        "time": 12,
+        "textures": {
+          "ground": "grass-fixture",
+          "path": "marble-fixture",
+          "deck": "oak-fixture",
+          "fence": "marble-fixture",
+          "rocks": "marble-fixture",
+          "cushions": "linen-fixture"
+        }
+      },
+      "moody": {
+        "time": 21,
+        "textures": {
+          "ground": "grass-fixture",
+          "path": "concrete-fixture",
+          "deck": "walnut-fixture",
+          "fence": "walnut-fixture",
+          "rocks": "concrete-fixture",
+          "cushions": "velvet-fixture"
+        }
+      }
+    }
+  }
 }

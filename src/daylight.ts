@@ -73,6 +73,10 @@ const sunElevation = (hours: number) => {
 // The lamps come on around sunset: 0 before 19:30, 1 after 20:30.
 const lampsOnAt = (hours: number) => MathUtils.smoothstep(hours, SUNSET - 0.5, SUNSET + 0.5);
 
+// Daylight and lamps for the mood meter at a time of day under the drawn sky (PRD 17.6): the sun's strength and
+// how far on the lamps are. The Looks tests read each recipe's light with it.
+export const lightAt = (hours: number) => ({ d: sunStrength(sunElevation(hours)), lamps: lampsOnAt(hours) });
+
 const format = (hours: number) => {
   const minutes = Math.round(hours * 60);
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
