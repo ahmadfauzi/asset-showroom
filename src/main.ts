@@ -28,6 +28,7 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import manifest from '@manifest';
 import { surfaceAreas } from './areas';
+import type { createCinematic } from './cinematic';
 import { createDaylight, DEFAULT_TIME } from './daylight';
 import type { createFurniture } from './furniture/edit';
 import { emptyFurniture, FURNITURE_DRAG_TYPE, unchanged, type FurnitureState } from './furniture/state';
@@ -132,6 +133,27 @@ if (!gl) {
     controls.enableDamping = true;
     distance = home.distanceTo(controls.target);
   };
+
+  // Cinematic mode (PRD 17.7) loads on first use. It moves the camera itself, so the wheel's ease waits while it
+  // runs, and when it stops the ease starts from where it put the camera back.
+  type Cinematic = ReturnType<typeof createCinematic>;
+  let cinematic: Cinematic | null = null;
+  let cinematicLoad: Promise<Cinematic> | null = null;
+  const cinematicMode = () =>
+    (cinematicLoad ??= import('./cinematic').then(
+      ({ createCinematic }) =>
+        (cinematic = createCinematic({
+          camera,
+          controls,
+          daylight,
+          getRoom: () => active.built,
+          onStop: () => (distance = camera.position.distanceTo(controls.target)),
+        })),
+      (error) => {
+        cinematicLoad = null; // the next use tries again
+        throw error;
+      },
+    ));
 
   // Slots: hovering shows a tooltip, clicking selects the slot and outlines it (PRD 6.3).
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
@@ -842,6 +864,10 @@ if (!gl) {
         // Whether every surface shows the texture last picked for it, so none still counts with its placeholder.
         settled: () => (ROOMS[active.built.key].slots as Slot[]).every((slot) => active.current[slot]?.slug === active.latest[slot]),
         controls,
+        // Cinematic mode: whether it runs and which shot shows, and starting and stopping it from a test.
+        cinematic: () => ({ running: cinematic?.running ?? false, shot: cinematic?.shot ?? -1 }),
+        startCinematic: () => cinematicMode().then((mode) => mode.start()),
+        stopCinematic: () => cinematic?.stop(),
         pieceAt: (x: number, y: number) => pieceOf(hitAt({ clientX: x, clientY: y } as MouseEvent)?.object ?? null),
       },
     });
@@ -885,11 +911,13 @@ if (!gl) {
 
   renderer.setAnimationLoop(() => {
     timeFrames();
-    const now = camera.position.distanceTo(controls.target);
-    camera.position
-      .sub(controls.target)
-      .setLength(now + (distance - now) * ease)
-      .add(controls.target);
+    if (!cinematic?.running) {
+      const now = camera.position.distanceTo(controls.target);
+      camera.position
+        .sub(controls.target)
+        .setLength(now + (distance - now) * ease)
+        .add(controls.target);
+    }
     controls.update();
     daylight.update();
     active.flakes?.update(performance.now() / 1000);
@@ -1146,6 +1174,8 @@ if (!gl) {
 
   // Shows a room: its group, home view, light, surfaces and link. A switch isn't an undo step.
   const swap = (key: RoomKey) => {
+    // First, so the room keeps the time it had before cinematic mode.
+    cinematic?.stop();
     endDrag();
     const session = sessionFor(key);
     if (active) {

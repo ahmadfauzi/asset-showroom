@@ -1,6 +1,6 @@
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import type { BuiltRoom } from './index';
-import { box, cabinet, chair, cushion, glass, H, lamp, leg, merge, plinth, roomKit, soft, table, view, type Part } from './parts';
+import { box, cabinet, chair, cushion, glass, H, lamp, leg, merge, plinth, roomKit, shot, soft, table, view, type Part } from './parts';
 
 // Bedroom, 6 × 5 m: the v1 bed and study pieces, plus a dresser. The front (+z) and right (+x) sides are open.
 export function buildBedroom(ktx2: KTX2Loader): BuiltRoom {
@@ -60,5 +60,14 @@ export function buildBedroom(ktx2: KTX2Loader): BuiltRoom {
   piece('desk', 'desk', 'Desk', [...table(1.4, 0.7), ...deskLamp], desk.x, desk.z, desk.rotY);
   piece('desk-chair', 'desk-chair', 'Desk chair', chair('accents', 6), -1.85, 1.15, -Math.PI / 2);
 
-  return room.finish(5, view([5.5, 5.8, 7], 5, 15), { x0: -3, x1: 3, z0: -2.5, z1: 2.5 });
+  // Cinematic shots (PRD 17.7): front corner, the bed, the desk by the window, top down, and the dresser and
+  // nightstands from the open side.
+  const shots = [
+    shot([0, 0.6, 0], 9.5, 35, 60),
+    shot([-1, 0.6, -1.4], 5.5, 15, 58),
+    shot([-2.3, 0.8, 1.2], 5.5, 70, 62),
+    shot([0, 0, 0], 11, 35, 16),
+    shot([0.5, 0.8, -1.9], 6, 88, 68),
+  ];
+  return room.finish(5, view([5.5, 5.8, 7], 5, 15), { x0: -3, x1: 3, z0: -2.5, z1: 2.5 }, shots);
 }

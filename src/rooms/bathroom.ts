@@ -1,6 +1,6 @@
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import type { BuiltRoom } from './index';
-import { basin, bathtub, box, ceramic, cylinder, glass, H, metal, plinth, roomKit, shade, showerScreen, soft, toilet, towel, view, type Part } from './parts';
+import { basin, bathtub, box, ceramic, cylinder, glass, H, metal, plinth, roomKit, shade, shot, showerScreen, soft, toilet, towel, view, type Part } from './parts';
 
 // Bathroom, 4 × 3.5 m. The front (+z) and right (+x) sides are open. The shower is in the back left corner, the bath
 // runs along the left wall under a window, and the toilet and vanity are on the back wall.
@@ -67,5 +67,14 @@ export function buildBathroom(ktx2: KTX2Loader): BuiltRoom {
   place('ornate_mirror_01', 1.175, 1.6, -1.745, { scale: 1.35, mirror: true });
 
   // The wall lamp is close to the wall, so its light is dimmer than in the other rooms.
-  return room.finish(3, view([3.7, 3.9, 4.8], 4, 11), { x0: -2, x1: 2, z0: -1.75, z1: 1.75 }, false, 4);
+  // Cinematic shots (PRD 17.7): front corner, the vanity and mirror, the bath and shower, top down, and the toilet
+  // and towels.
+  const shots = [
+    shot([0, 0.6, 0], 6.8, 38, 58),
+    shot([1.1, 1.1, -1.4], 4.5, 10, 66),
+    shot([-1.4, 0.7, 0], 4.8, 65, 62),
+    shot([0, 0, 0], 8, 35, 16),
+    shot([-0.2, 0.9, -1.4], 4.5, -3, 64),
+  ];
+  return room.finish(3, view([3.7, 3.9, 4.8], 4, 11), { x0: -2, x1: 2, z0: -1.75, z1: 1.75 }, shots, false, 4);
 }
