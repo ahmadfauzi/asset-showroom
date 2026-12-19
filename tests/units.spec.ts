@@ -1019,3 +1019,51 @@ test('recipes: the app and the set check agree on the times', async () => {
   expect(app.RECIPE_TIMES).toEqual(script.RECIPE_TIMES);
   expect(app.RECIPE_TIMES).toEqual({ cozy: 18.5, bright: 12, moody: 21 });
 });
+
+test('cinematic: the time cycles from 06:00 to 22:00 in 60 s, and the HDRI turns once round', async () => {
+  const c = await import('../src/cinematic.ts');
+  expect(c.CYCLE_SECONDS).toBe(60);
+  expect(c.SHOT_SECONDS).toBe(8);
+  expect(c.cycleTime(6, 0)).toBe(6);
+  expect(c.cycleTime(6, 30)).toBeCloseTo(14, 9);
+  expect(c.cycleTime(6, 59.99)).toBeCloseTo(22, 2);
+  expect(c.cycleTime(6, 60)).toBeCloseTo(6, 9);
+  // It goes on from the time it starts at, and after 22:00 starts again at 06:00.
+  expect(c.cycleTime(18.5, 0)).toBe(18.5);
+  expect(c.cycleTime(18.5, 15)).toBeCloseTo(6.5, 9);
+  expect(c.cycleTime(22, 0)).toBe(6);
+  for (let s = 0; s < 200; s += 7.3) {
+    const hours = c.cycleTime(12, s);
+    expect(hours).toBeGreaterThanOrEqual(6);
+    expect(hours).toBeLessThan(22);
+  }
+  expect(c.cycleTurn(90, 0)).toBe(90);
+  expect(c.cycleTurn(90, 15)).toBeCloseTo(180, 9);
+  expect(c.cycleTurn(90, 45)).toBeCloseTo(0, 9);
+  expect(c.cycleTurn(90, 60)).toBeCloseTo(90, 9);
+});
+
+test('cinematic: a shot drifts toward the middle of the azimuth range and keeps its distance and height', async () => {
+  const c = await import('../src/cinematic.ts');
+  const view = { minAzimuth: -0.2, maxAzimuth: Math.PI / 2 + 0.2 };
+  const at = (azimuth: number) => {
+    const target = { x: 1, y: 0.5, z: -1 };
+    const position = { x: target.x + 5 * Math.sin(azimuth) * 0.8, y: target.y + 3, z: target.z + 5 * Math.cos(azimuth) * 0.8 };
+    return { position, target } as any;
+  };
+  const azimuthOf = (shot: any, [x, , z]: number[]) => Math.atan2(x - shot.target.x, z - shot.target.z);
+  // Left of the middle it turns toward +x, right of it toward +z, by DRIFT over the whole shot.
+  const low = at(0.1);
+  expect(azimuthOf(low, c.shotPosition(low, view as any, 0))).toBeCloseTo(0.1, 9);
+  expect(azimuthOf(low, c.shotPosition(low, view as any, 1))).toBeCloseTo(0.1 + c.DRIFT, 9);
+  const high = at(1.5);
+  expect(azimuthOf(high, c.shotPosition(high, view as any, 1))).toBeCloseTo(1.5 - c.DRIFT, 9);
+  // Near a limit it stops short of it.
+  const edge = at(view.maxAzimuth - 0.01);
+  for (const within of [0, 0.5, 1]) expect(azimuthOf(edge, c.shotPosition(edge, view as any, within))).toBeLessThanOrEqual(view.maxAzimuth);
+  for (const within of [0, 0.3, 1]) {
+    const [x, y, z] = c.shotPosition(low, view as any, within);
+    expect(y).toBeCloseTo(3.5, 9);
+    expect(Math.hypot(x - 1, y - 0.5, z + 1)).toBeCloseTo(c.spherical(low).distance, 9);
+  }
+});

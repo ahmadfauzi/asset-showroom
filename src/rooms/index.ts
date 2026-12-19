@@ -5,7 +5,7 @@ import { buildBathroom } from './bathroom';
 import { buildBedroom } from './bedroom';
 import { buildGarden } from './garden';
 import { buildLiving } from './living';
-import type { Bounds, Piece, PieceType } from './parts';
+import type { Bounds, Piece, PieceType, Shot } from './parts';
 
 export type BuiltRoom = {
   key: RoomKey;
@@ -26,6 +26,7 @@ export type BuiltRoom = {
   types: PieceType[]; // one per kind of piece, for the Furniture tab
   bounds: Bounds; // the floor box (the Garden's lawn) a piece's middle stays on
   ground: Object3D[]; // the fixed ground meshes pieces stand on
+  shots: Shot[]; // the cinematic camera's shots, inside the view's limits (PRD 17.7)
 };
 
 export function buildRoom(key: RoomKey, ktx2: KTX2Loader): BuiltRoom {

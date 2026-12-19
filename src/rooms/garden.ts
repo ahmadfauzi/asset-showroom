@@ -1,7 +1,7 @@
 import { MeshStandardMaterial } from 'three';
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import type { BuiltRoom } from './index';
-import { box, cushion, cylinder, merge, metal, plinth, roomKit, shade, soft, view, type Part } from './parts';
+import { box, cushion, cylinder, merge, metal, plinth, roomKit, shade, shot, soft, view, type Part } from './parts';
 
 // The house wall and its door and window. They are not surfaces you can retexture.
 const render = new MeshStandardMaterial({ color: '#d9d3c7', roughness: 0.9 });
@@ -97,5 +97,13 @@ export function buildGarden(ktx2: KTX2Loader): BuiltRoom {
     ],
   });
 
-  return room.finish(7.5, view([11, 8.5, 13], 8, 22), { x0: -6, x1: 6, z0: -4, z1: 4 }, true);
+  // Cinematic shots (PRD 17.7): front corner, the deck and table, the rocks, top down, and up the path to the house.
+  const shots = [
+    shot([0, 0.6, 0], 17, 40, 62),
+    shot([-3.5, 0.5, -2.6], 9, 25, 64),
+    shot([3.8, 0.4, 1.8], 8.5, 70, 68),
+    shot([0, 0, 0], 16, 35, 16),
+    shot([-1.9, 0.3, 1.5], 8.5, 5, 70),
+  ];
+  return room.finish(7.5, view([11, 8.5, 13], 8, 22), { x0: -6, x1: 6, z0: -4, z1: 4 }, shots, true);
 }

@@ -212,8 +212,8 @@ test.describe('set isolation', () => {
     // so Vite's build manifest says which chunk holds it. src/furniture/state.ts is data for the share link, so it is
     // in start-up on purpose. The Furniture tab and its thumbnails load when the tab first opens.
     const built: Record<string, { file: string; isDynamicEntry?: boolean }> = JSON.parse(readFileSync(join(outDir, '.vite/manifest.json'), 'utf8'));
-    // The mood values of older uploads are worked out after start (PRD 17.6).
-    for (const source of ['src/furniture/edit.ts', 'src/furniture/tab.ts', 'src/furniture/thumbs.ts', 'src/uploads/mood.ts']) {
+    // The mood values of older uploads are worked out after start (PRD 17.6). Cinematic mode loads on first use (17.9).
+    for (const source of ['src/furniture/edit.ts', 'src/furniture/tab.ts', 'src/furniture/thumbs.ts', 'src/uploads/mood.ts', 'src/cinematic.ts']) {
       const chunk = built[source];
       expect(chunk?.isDynamicEntry, `${source} is loaded with import()`).toBe(true);
       expect(files).not.toContain(chunk.file);

@@ -1,7 +1,7 @@
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import type { BuiltRoom } from './index';
 import { LatheGeometry, Vector2 } from 'three';
-import { box, cabinet, chair, cushion, cylinder, glass, H, lamp, leg, merge, metal, plinth, roomKit, shade, sofa, soft, standUp, table, view, type Part } from './parts';
+import { box, cabinet, chair, cushion, cylinder, glass, H, lamp, leg, merge, metal, plinth, roomKit, shade, shot, sofa, soft, standUp, table, view, type Part } from './parts';
 
 // Living room, 7 × 5 m: the v1 living room and dining corner. The front (+z) and right (+x) sides are open.
 export function buildLiving(ktx2: KTX2Loader): BuiltRoom {
@@ -78,5 +78,13 @@ export function buildLiving(ktx2: KTX2Loader): BuiltRoom {
     piece(`chair-${++chairs}`, 'chair', 'Dining chair', chair('upholstery', x + 1), x, 2.25, Math.PI);
   }
 
-  return room.finish(5.5, view([6, 6, 7.5], 5, 16), { x0: -3.5, x1: 3.5, z0: -2.5, z1: 2.5 });
+  // Cinematic shots (PRD 17.7): front corner, over the sofa, the dining corner, top down, and low from the open side.
+  const shots = [
+    shot([0, 0.6, 0], 10, 25, 64),
+    shot([-0.4, 0.6, -1.4], 6, 12, 58),
+    shot([-2, 0.7, 1.5], 5.5, 75, 62),
+    shot([0, 0, 0], 12, 35, 16),
+    shot([-0.5, 0.9, -0.6], 7.5, 88, 70),
+  ];
+  return room.finish(5.5, view([6, 6, 7.5], 5, 16), { x0: -3.5, x1: 3.5, z0: -2.5, z1: 2.5 }, shots);
 }
