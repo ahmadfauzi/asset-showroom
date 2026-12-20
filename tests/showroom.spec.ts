@@ -367,6 +367,23 @@ test('at 375 px the room switcher does not overlap the tray', async ({ page }) =
   await expect(page.locator('#rooms')).toBeVisible();
 });
 
+test('at 375 px a toast does not cover the mood meter', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const errors = await open(page);
+  // The longest toast in v4 (PRD 17.4), set straight on the element so the test needs no ten pieces.
+  await page.locator('#toast').evaluate((toast) => {
+    toast.textContent = 'This room has 10 added pieces. Remove one first.';
+    toast.classList.add('show');
+  });
+  const toast = (await page.locator('#toast').boundingBox())!;
+  for (const other of ['#mood', '#rooms', '#toolbar', '#tray']) {
+    const o = (await page.locator(other).boundingBox())!;
+    const apart = toast.y + toast.height <= o.y || o.y + o.height <= toast.y || toast.x + toast.width <= o.x || o.x + o.width <= toast.x;
+    expect(apart, other).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('every HUD button has an accessible name', async ({ page }) => {
   await open(page);
   const unnamed = await page.locator('button:visible').evaluateAll((buttons) =>
