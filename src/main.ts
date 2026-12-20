@@ -147,13 +147,37 @@ if (!gl) {
           controls,
           daylight,
           getRoom: () => active.built,
-          onStop: () => (distance = camera.position.distanceTo(controls.target)),
+          // While it runs the HUD hides, the toast stays and the selection outline is off (PRD 17.7).
+          onStart: () => {
+            outlined = outline.selectedObjects;
+            outline.selectedObjects = [];
+            tooltip.hidden = true;
+            document.body.classList.add('cinematic');
+            toolbar.setCinematic(true);
+            toolbar.toast(STOP_CINEMATIC, true);
+          },
+          onStop: () => {
+            distance = camera.position.distanceTo(controls.target);
+            outline.selectedObjects = outlined;
+            outlined = [];
+            document.body.classList.remove('cinematic');
+            toolbar.setCinematic(false);
+            toolbar.hideToast(STOP_CINEMATIC);
+          },
         })),
       (error) => {
         cinematicLoad = null; // the next use tries again
         throw error;
       },
     ));
+  const STOP_CINEMATIC = 'Press any key to stop.';
+  let outlined: Object3D[] = [];
+  // The button and C start it. Stopping is any input, which cinematic.ts catches first.
+  const toggleCinematic = () =>
+    cinematicMode().then(
+      (mode) => (mode.running ? mode.stop() : mode.start()),
+      () => toolbar.toast("Couldn't start the cinematic camera. Try again."),
+    );
 
   // Slots: hovering shows a tooltip, clicking selects the slot and outlines it (PRD 6.3).
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
@@ -658,11 +682,13 @@ if (!gl) {
     }
     save();
   };
-  const undo = () => step(stepBack);
-  const redo = () => step(stepForward);
+  // Undo, redo, Copy link and Save picture do nothing while cinematic mode runs (PRD 17.7).
+  const undo = () => cinematic?.running || step(stepBack);
+  const redo = () => cinematic?.running || step(stepForward);
 
   // Saves the view without the HUD or the selection outline, at the canvas size (PRD 6.9).
   const savePicture = () => {
+    if (cinematic?.running) return;
     const outlined = outline.selectedObjects;
     outline.selectedObjects = [];
     composer.render();
@@ -685,11 +711,13 @@ if (!gl) {
     redo,
     save: savePicture,
     copy: () =>
+      cinematic?.running ||
       navigator.clipboard.writeText(location.href).then(
         () => toolbar.toast(/=u-/.test(location.hash) ? 'Link copied. Uploads only show in this browser.' : 'Link copied. Anyone who opens it sees this room.'),
         () => toolbar.toast("Couldn't copy the link. Copy it from the address bar instead."),
       ),
     upload: () => uploader.pick(),
+    cinematic: toggleCinematic,
   });
 
   // Uploads (PRD 16.3, 16.6).
@@ -821,6 +849,8 @@ if (!gl) {
       if (key === 'q' || key === 'e') target.turn(key === 'e' ? 15 : -15);
       if (event.key === 'Delete' || event.key === 'Backspace') target.remove();
     }
+    // C starts cinematic mode, but not while focus is in the time slider (PRD 17.7). Any key stops it.
+    if ((event.key === 'c' || event.key === 'C') && !event.repeat && !(event.target as Element).closest?.('input')) toggleCinematic();
     if (event.key === 'r' || event.key === 'R') resetView();
     // The HDRI sets the light, so there is no time to move (PRD 16.9).
     if ((event.key === '[' || event.key === ']') && !active.sky) {
@@ -867,6 +897,7 @@ if (!gl) {
         // Cinematic mode: whether it runs and which shot shows, and starting and stopping it from a test.
         cinematic: () => ({ running: cinematic?.running ?? false, shot: cinematic?.shot ?? -1 }),
         startCinematic: () => cinematicMode().then((mode) => mode.start()),
+        cinematicLoaded: () => cinematicLoad !== null,
         stopCinematic: () => cinematic?.stop(),
         pieceAt: (x: number, y: number) => pieceOf(hitAt({ clientX: x, clientY: y } as MouseEvent)?.object ?? null),
       },

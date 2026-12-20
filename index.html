@@ -91,6 +91,9 @@
         <button type="button" data-action="upload" title="Upload a .zip with a texture, model or HDRI">Upload</button>
         <input id="upload-input" type="file" accept=".zip" hidden />
         <span class="sep" aria-hidden="true"></span>
+        <button type="button" class="icon" data-action="cinematic" aria-label="Cinematic camera" aria-pressed="false" title="Cinematic camera (C)" aria-keyshortcuts="C">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="5.5" width="10.5" height="9" rx="1.5" /><path d="m13 9 4.5-2.5v7L13 11" /></svg>
+        </button>
         <button type="button" data-action="help" title="Help (?)" aria-keyshortcuts="?">Help</button>
       </nav>
       <section id="mood" class="panel">
@@ -150,6 +153,8 @@
       <p>Drag to turn the room and scroll to zoom.</p>
       <h3>Share the room</h3>
       <p>Copy link puts this room in the link, with its textures, time of day and snow. Anyone who opens it sees the same room. Uploads only show in this browser.</p>
+      <h3>Cinematic camera</h3>
+      <p>Press the camera button in the toolbar, or C, to watch the room on its own. The camera cuts between views, and the time runs through the day, or an HDRI sky turns. Any click, drag, touch or key stops it and puts back your view and time. It changes nothing in the room, the link or undo.</p>
       <h3>Keys</h3>
       <table>
         <tr><td><kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>Z</kbd></td><td>Undo</td></tr>
@@ -159,6 +164,7 @@
         <tr><td>Arrow keys</td><td>Move the selected model</td></tr>
         <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>Turn the selected model</td></tr>
         <tr><td><kbd>Delete</kbd></td><td>Remove the selected model</td></tr>
+        <tr><td><kbd>C</kbd></td><td>Start the cinematic camera. Any key stops it</td></tr>
         <tr><td><kbd>/</kbd></td><td>Hide or show the interface</td></tr>
         <tr><td><kbd>?</kbd></td><td>Open or close this help</td></tr>
         <tr><td><kbd>Esc</kbd></td><td>Close this help, clear the selected surface</td></tr>

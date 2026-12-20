@@ -1057,7 +1057,8 @@ button svg {
     visibility 0s;
 }
 
-body.hud-hidden :is(#side, #right, #tray, #tooltip, #model-bar) {
+/* Cinematic mode hides the same parts, without touching the / switch, so the interface comes back as it was. */
+:is(body.hud-hidden, body.cinematic) :is(#side, #right, #tray, #tooltip, #model-bar) {
   opacity: 0;
   visibility: hidden;
   transition:
