@@ -91,6 +91,46 @@ Limits: the zip up to 250 MB, the unpacked files up to 1 GB, models up to 500,00
 
 The upload code loads on the first upload, so it adds nothing to the first load. `npm test` checks this (the build test "upload code is not in the start-up JavaScript").
 
+## Furniture, looks and cinematic camera
+
+See PRD section 17.
+
+### Furniture
+
+Every built piece of furniture can be moved, turned, removed and added again. The room shell stays fixed: the plinth, floor, walls and windows, and in the Garden the lawn, path, deck, step, fence and house wall. So do the Bathroom's wall-mounted shower, mirror, wall lamp, towel rail and towels.
+
+- Drag a piece to move it over the floor, the lawn, the deck, the deck step or the path. Over a wall, the sky or another piece, it stays at its last good spot. Things that stand on a piece move with it, such as the plant on the coffee table.
+- Click a piece to select it. The bar next to it turns it 15° left or right, or removes it. The slot panel lists the pieces, so Tab and Enter select one too.
+- The Furniture tab in the tray adds a copy of one of the room's piece types. Its "Put furniture back" button puts every piece back where it was built, takes out the added copies and puts back the removed pieces, in one undo step.
+- An uploaded model that stands on a piece drops to the floor when that piece moves or is removed.
+- Each move, turn, removal and added copy is one undo step, and is in the share link (keys `f`, `fr` and `fa`).
+
+Limits per room: 10 added pieces, and 4 lit lamps (`LAMP_POOL` in `src/daylight.ts`). Uploaded models keep their own limit of 10.
+
+| Key | Does |
+| --- | --- |
+| Arrow keys | Move the selected piece or model 10 cm |
+| `Q` `E` | Turn the selected piece or model 15° |
+| `Delete` or `Backspace` | Remove the selected piece or model |
+| `Esc` | Clear the selection |
+| `C` | Start the cinematic camera |
+
+These keys do nothing while you type in a field. The arrows, `Q`, `E`, `Delete` and `C` also do nothing while the time slider has focus.
+
+### Looks and the mood meter
+
+Each room has three looks: Cozy at 18:30, Bright at 12:00 and Moody at 21:00. A look sets the textures it lists and the time, in one undo step. It never changes furniture, uploaded models or snow. In the Garden it puts the drawn sky back if an HDRI was on.
+
+The looks are written per set and per room under `recipes` in `src/textures/<set>.json`. A full set build (`npm run textures -- free`) checks that every look names a surface the room has, a texture in the set, and a texture that surface accepts.
+
+The mood meter under the toolbar shows how cozy, bright and moody the room reads, as three percentages that add up to 100. It works this out from the textures on screen (weighted by their area), the time of day and the lamps. It is a rule of thumb. Each texture's `mood` values (lightness, warmth, softness) are in the same manifest. `npm run textures` works them out from the raw maps, `scripts/make-fixtures.mjs` does the same for the fixture set, and an uploaded texture gets them when it is processed. The constants are in `src/mood.ts`. PRD 17.6 has the reading of each look.
+
+### Cinematic camera
+
+Press the camera button in the toolbar, or `C`. The camera cuts between 5 views of the room, about 8 seconds each, and the time runs from 06:00 to 22:00 over about 60 seconds (under an HDRI, the sky turns instead). Any click, drag, touch or key stops it and puts back your view, time and sky. It writes nothing to the link or to undo, and Copy link and Save picture are off while it runs. With reduced motion, it cuts without moving and the time stays. Each room's views are set in `src/rooms/<room>.ts`.
+
+The furniture editing code, the Furniture tab and the cinematic camera load on first use, so they add nothing to the start-up JavaScript. `npm test` checks this.
+
 ## First load
 
 The first load of a room is the sum of these files. The loader waits for the room you open and not for the other rooms. The other rooms load in the background afterwards.
@@ -104,14 +144,16 @@ Measured on the free set, in bytes, from the files in `dist/`, `textures-built/f
 
 | Room | Assets and basis | Textures | Thumbnails | Models | First load |
 | --- | --- | --- | --- | --- | --- |
-| Living room | 1,692,504 | 5,575,049 | 17,570 | 629,320 | 7,914,443 (7.9 MB) |
-| Bedroom | 1,692,504 | 5,575,049 | 17,570 | 0 | 7,285,123 (7.3 MB) |
-| Bathroom | 1,692,504 | 6,407,838 | 17,570 | 377,172 | 8,495,084 (8.5 MB) |
-| Garden | 1,692,504 | 4,141,149 | 17,570 | 4,066,176 | 9,917,399 (9.9 MB) |
+| Living room | 2,018,474 | 5,575,049 | 34,142 | 629,320 | 8,256,985 (8.3 MB) |
+| Bedroom | 2,018,474 | 5,575,049 | 34,142 | 0 | 7,627,665 (7.6 MB) |
+| Bathroom | 2,018,474 | 6,407,838 | 34,142 | 377,172 | 8,837,626 (8.8 MB) |
+| Garden | 2,018,474 | 4,141,149 | 34,142 | 3,095,532 | 9,289,297 (9.3 MB) |
 
-The Garden has no ground default in the free set yet. One 2.2 MB ground texture would make it 12,117,399 bytes (12.1 MB).
+Measured on 20 Dec 2026 (v4), with 8 textures in the free set. Since v3, the assets grew by 325,970 bytes, the 3 new textures added 16,572 bytes of thumbnails, and the Garden's rock models are 970,644 bytes smaller.
 
-In a real browser, the Bathroom link downloaded 7,665,661 bytes for these files. The 7 models of the other rooms, which load after the room is done, are not counted. That is 829,423 less than the table. The preview server sends the JavaScript, CSS and transcoder compressed, and the page loads 1 of the 7 font files. Real figures depend on the host's compression.
+The Garden has no ground default in the free set yet. One 2.2 MB ground texture would make it 11,489,297 bytes (11.5 MB).
+
+In a real browser in v3 (18 Nov 2026), the Bathroom link downloaded 7,665,661 bytes, against 8,495,084 in v3's sum. The 7 models of the other rooms, which load after the room is done, are not counted. The difference comes from the preview server sending the JavaScript, CSS and transcoder compressed, and the page loading 1 of the 7 font files. Real figures depend on the host's compression. This has not been measured again for v4.
 
 ## Tests
 
