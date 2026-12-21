@@ -916,6 +916,22 @@ Per texture, three values from 0 to 1, worked out from its maps and stored in th
 - Each score gets `EPS` added (0.02), then the three are scaled to add up to 100 and rounded with the largest-remainder rule, so the total is exactly 100.
 - The weights (`0.3`, `0.7`, `EPS`, the category bases and the warmth divisor 128) are named constants in `src/mood.ts`. They are tuned in Task 9 against the recipe tests (17.11), and the readings are written into this section when measured.
 
+**Recipe readings (Task 9).** Measured on 2026-12-16 on commit 022c951, with the constants above unchanged (`GLOW_BASE` 0.3, `GLOW_SPAN` 0.7, `EPS` 0.02). Each value is Cozy / Bright / Moody for the recipe's textures (the room's default where it leaves a surface out) at its time, with the built rooms' surface areas. They were worked out in Node with `read` from `src/mood.ts`, not read off the meter in a browser. The Garden's rocks are models, which weren't built where this was measured, so they count with no area. Giving the rocks 20 m² or 100 m² in the same sums kept every winner.
+
+| Room | Set | Cozy at 18:30 | Bright at 12:00 | Moody at 21:00 |
+| --- | --- | --- | --- | --- |
+| Living | fixture | 60 / 27 / 13 | 20 / 77 / 3 | 38 / 2 / 60 |
+| Living | free | 57 / 28 / 15 | 21 / 75 / 4 | 49 / 2 / 49 |
+| Bedroom | fixture | 61 / 25 / 14 | 20 / 77 / 3 | 38 / 2 / 60 |
+| Bedroom | free | 56 / 29 / 15 | 20 / 76 / 4 | 48 / 2 / 50 |
+| Bathroom | fixture | 61 / 25 / 14 | 17 / 80 / 3 | 40 / 2 / 58 |
+| Bathroom | free | 55 / 29 / 16 | 12 / 84 / 4 | 41 / 2 / 57 |
+| Garden | fixture | 58 / 24 / 18 | 30 / 65 / 5 | 45 / 2 / 53 |
+| Garden | free | 57 / 25 / 18 | 27 / 68 / 5 | 48 / 2 / 50 |
+
+- Every recipe reads its own mood. The free Living room's Moody recipe wins by the scores before rounding (Moody 0.515, Cozy 0.510), so both show as 49. Its free textures are already the darkest that its floor, walls and feature wall accept. The sofa, cushions and rug are the one free fabric, Bouclé, which reads cozy.
+- After dark the lamps are fully on, so Cozy is `W × S` and Moody is `1 − L`. `GLOW_BASE` and `GLOW_SPAN` can't change which of the two wins at 21:00. Only the textures can.
+
 **Sentence.** It names the two surfaces that push the winning mood most, then the light, then the mood. A surface's push is its area share times its term: `l` for Bright, `w × s` for Cozy, `1 − l` for Moody. A surface under 5% of the area is not named, so a room may name only one.
 
 - Form: "<Texture> on the <Surface> and <Texture> on the <Surface>, in <light>. It reads <mood>." For example: "Bouclé, Bubbly Rows on the Upholstery and Ash Wood Board on the Floor, in golden-hour light. It reads cozy, with some bright."

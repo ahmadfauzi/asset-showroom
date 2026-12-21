@@ -12,6 +12,8 @@ declare module '@manifest' {
     set: 'free' | 'premium' | 'fixture';
     defaults: Partial<Record<RoomKey, Partial<Record<Slot, string>>>>;
     textures: TextureInfo[];
+    // Cozy, Bright and Moody per room (PRD 17.5, 17.10). Checked by the set check in scripts/build-textures.mjs.
+    recipes?: Partial<Record<RoomKey, Record<'cozy' | 'bright' | 'moody', { time: number; textures: Partial<Record<Slot, string>> }>>>;
   };
   export default manifest;
 }

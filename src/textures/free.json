@@ -101,5 +101,119 @@
       "sizeCm": [250, 250],
       "mood": { "l": 0.32, "w": 0.9, "s": 0.66 }
     }
-  ]
+  ],
+  "recipes": {
+    "living": {
+      "cozy": {
+        "time": 18.5,
+        "textures": {
+          "floor": "wood-exterior",
+          "featureWall": "concrete-wall-stones",
+          "walls": "concrete-worn"
+        }
+      },
+      "bright": {
+        "time": 12,
+        "textures": {
+          "floor": "ash-wood-board",
+          "featureWall": "denali-quartzite",
+          "walls": "painted-plaster"
+        }
+      },
+      "moody": {
+        "time": 21,
+        "textures": {
+          "floor": "wood-exterior",
+          "featureWall": "concrete-wall-stones",
+          "walls": "concrete-wall-stones"
+        }
+      }
+    },
+    "bedroom": {
+      "cozy": {
+        "time": 18.5,
+        "textures": {
+          "floor": "wood-exterior",
+          "featureWall": "concrete-wall-stones",
+          "walls": "concrete-worn"
+        }
+      },
+      "bright": {
+        "time": 12,
+        "textures": {
+          "floor": "ash-wood-board",
+          "featureWall": "denali-quartzite",
+          "walls": "painted-plaster"
+        }
+      },
+      "moody": {
+        "time": 21,
+        "textures": {
+          "floor": "wood-exterior",
+          "featureWall": "concrete-wall-stones",
+          "walls": "concrete-wall-stones"
+        }
+      }
+    },
+    "bathroom": {
+      "cozy": {
+        "time": 18.5,
+        "textures": {
+          "floor": "wood-exterior",
+          "walls": "concrete-worn",
+          "showerWall": "concrete-wall-stones",
+          "vanity": "wood-exterior"
+        }
+      },
+      "bright": {
+        "time": 12,
+        "textures": {
+          "floor": "ivory-ceramic-tile",
+          "walls": "painted-plaster",
+          "showerWall": "ivory-ceramic-tile",
+          "vanity": "ash-wood-board",
+          "countertop": "denali-quartzite"
+        }
+      },
+      "moody": {
+        "time": 21,
+        "textures": {
+          "floor": "concrete-wall-stones",
+          "walls": "concrete-wall-stones",
+          "showerWall": "concrete-wall-stones",
+          "vanity": "wood-exterior",
+          "countertop": "concrete-wall-stones"
+        }
+      }
+    },
+    "garden": {
+      "cozy": {
+        "time": 18.5,
+        "textures": {
+          "path": "denali-quartzite",
+          "deck": "wood-exterior",
+          "fence": "wood-exterior",
+          "rocks": "concrete-wall-stones"
+        }
+      },
+      "bright": {
+        "time": 12,
+        "textures": {
+          "path": "denali-quartzite",
+          "deck": "ash-wood-board",
+          "fence": "ash-wood-board",
+          "rocks": "denali-quartzite"
+        }
+      },
+      "moody": {
+        "time": 21,
+        "textures": {
+          "path": "concrete-wall-stones",
+          "deck": "wood-exterior",
+          "fence": "wood-exterior",
+          "rocks": "concrete-wall-stones"
+        }
+      }
+    }
+  }
 }

@@ -419,6 +419,80 @@ button svg {
   font-size: 12.5px;
 }
 
+/* Looks (PRD 17.5): three cards under the presets. Each has a bar of its textures' colours, its name and its time.
+   A card the room matches has the accent edge, as a pressed preset does. */
+#looks {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+#looks h2 {
+  margin: 0 0 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#looks .cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+#looks .look {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 6px 7px;
+  border-radius: 10px;
+  color: var(--ink-2);
+  text-align: left;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+
+#looks .look:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+#looks .look[aria-pressed='true'] {
+  background: var(--on);
+  color: var(--ink);
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+#looks .stripes {
+  display: flex;
+  height: 8px;
+  margin-bottom: 5px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgb(255 250 240 / 0.1);
+}
+
+#looks .stripes span {
+  flex: 1;
+}
+
+#looks .name {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+#looks .subtitle {
+  color: var(--ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Snow is an on/off switch: a track with a knob that slides across. */
 #snow {
   position: relative;
@@ -1107,6 +1181,27 @@ body.hud-hidden :is(#side, #right, #tray, #tooltip, #model-bar) {
   /* The tray row has no room for the greyed clock or the note. The slider and the button stay. */
   #tray .time.hdri :is(.clock, .note) {
     display: none;
+  }
+
+  /* In the tray the looks are three plain buttons in a row, with only their names. */
+  #tray #looks {
+    margin: 0 4px 6px;
+    padding: 0;
+    border: 0;
+  }
+
+  #tray #looks :is(h2, .stripes, .subtitle) {
+    display: none;
+  }
+
+  #tray #looks .cards {
+    gap: 4px;
+  }
+
+  #tray #looks .look {
+    min-height: 34px;
+    padding: 6px 10px;
+    text-align: center;
   }
 
   #tray :is(#snow, #time-of-day) {

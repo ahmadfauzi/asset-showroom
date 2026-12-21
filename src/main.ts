@@ -36,6 +36,7 @@ import type { renderThumb } from './furniture/thumbs';
 import { commit as record, createHistory, redo as stepForward, undo as stepBack, type History } from './history';
 import { createHud, DRAG_TYPE } from './hud';
 import { moodOfColour, read, roomSurfaces, type Reading } from './mood';
+import { changes, matches, RECIPE_KEYS, RECIPE_NAMES, RECIPE_SUBTITLES, type RecipeName } from './recipes';
 import { createPlacements, endDrag, fallback, holdDrag, inside, pieceOf, surfaceAt, type DragHandlers, type Placed } from './placement';
 import { accepts, fits, PLACEHOLDER, ROOMS, SLOT_NAMES, type RoomKey, type Slot } from './room';
 import { buildRoom, type BuiltRoom } from './rooms/index';
@@ -291,7 +292,53 @@ if (!gl) {
     onModel: (index) => placements.select(index),
     onPiece: (id) => void editing().then((edit) => edit.select(id)),
     onTab: (tab) => tab === 'furniture' && void showTypes(),
+    onRecipe: (key) => applyRecipe(key as RecipeName),
   });
+
+  // Looks (PRD 17.5). A recipe sets the surfaces it lists and the time, as one undo step, through the same path as
+  // a swatch, so surfaces change as their textures arrive. It never touches furniture, placed models or snow. It
+  // sets the time, so an HDRI sky gives way to the drawn one, as "Time of day" does.
+  const recipesOf = (session: RoomSession) => manifest.recipes?.[session.built.key];
+  const applyRecipe = (name: RecipeName) => {
+    const recipe = recipesOf(active)?.[name];
+    if (!recipe) return;
+    if (active.sky) {
+      active.sky = null;
+      showSky(active);
+    }
+    for (const [slot, slug] of Object.entries(changes(recipe, active.latest)) as [Slot, string][]) {
+      const texture = findTexture(slug);
+      if (texture && active.built.materials[slot] && fits(slot, texture)) void applyTexture(active, slot, texture);
+    }
+    daylight.setTime(recipe.time);
+    commit();
+    showRecipes();
+  };
+  // The cards for the room that shows. Each bar shows the textures of the room's first five surfaces under the
+  // recipe: its own, or the room's default where it leaves a surface out. A card is selected while the room matches
+  // its recipe, and never while an HDRI is the sky, since the recipe would put the drawn sky back.
+  const showRecipes = () => {
+    if (!active) return;
+    const recipes = recipesOf(active);
+    if (!recipes) return hud.setRecipes([]);
+    const key = active.built.key;
+    const defaults = manifest.defaults[key] ?? {};
+    hud.setRecipes(
+      RECIPE_KEYS.map((name) => {
+        const recipe = recipes[name];
+        return {
+          key: name,
+          name: RECIPE_NAMES[name],
+          subtitle: RECIPE_SUBTITLES[name],
+          stripes: (ROOMS[key].slots as Slot[])
+            .map((slot) => recipe.textures[slot] ?? defaults[slot])
+            .filter((slug): slug is string => !!slug)
+            .slice(0, 5),
+          selected: !active.sky && matches(recipe, active.latest, daylight.target()),
+        };
+      }),
+    );
+  };
 
   // The mood meter (PRD 17.6). Each surface counts with the texture on it, or its placeholder colour until one is
   // in, and with its area in the room now, pieces included. Placed models have no surface, so they don't count.
@@ -334,6 +381,8 @@ if (!gl) {
   };
   // The time, each step of a preset, the slider, the sky and the lamps all come through the daylight.
   daylight.onChange(updateMood);
+  // A slider drag changes the time without an undo step, so the cards follow every change to the light too.
+  daylight.onChange(() => showRecipes());
   // An older upload's mood values are worked out after it loads.
   library.onMood(updateMood);
 
@@ -503,8 +552,10 @@ if (!gl) {
     const now = hashOf(committed);
     window.history.replaceState(null, '', now);
     // Undo and redo are on only while a step would change the room (see step).
-    const changes = (state: RoomState) => hashOf(clean(state)) !== now;
-    toolbar.setHistory(past.some(changes), future.some(changes));
+    const differs = (state: RoomState) => hashOf(clean(state)) !== now;
+    toolbar.setHistory(past.some(differs), future.some(differs));
+    // Every change to the room's textures, sky or time ends here, so the Looks cards follow it.
+    showRecipes();
   };
   const commit = () => {
     if (record(active.history, snapshot(active), hashOf)) save();
@@ -788,6 +839,8 @@ if (!gl) {
         // The mood meter's surfaces (texture names, values and area weights) and its reading now.
         moodSurfaces: () => moodSurfaces(active),
         reading: () => readMood(),
+        // Whether every surface shows the texture last picked for it, so none still counts with its placeholder.
+        settled: () => (ROOMS[active.built.key].slots as Slot[]).every((slot) => active.current[slot]?.slug === active.latest[slot]),
         controls,
         pieceAt: (x: number, y: number) => pieceOf(hitAt({ clientX: x, clientY: y } as MouseEvent)?.object ?? null),
       },
