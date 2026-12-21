@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, Mesh, MeshStandardMaterial, Vector2, Vector3, type Object3D } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, DoubleSide, Group, LatheGeometry, MathUtils, Mesh, MeshStandardMaterial, Vector2, Vector3, type Object3D } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -225,6 +225,18 @@ export const view = ([x, y, z]: [number, number, number], minDistance: number, m
   maxAzimuth: Math.PI / 2 + 0.2,
 });
 
+// A cinematic shot (PRD 17.7): the camera looks at target from distance metres away, at azimuth degrees round from
+// the open front (+z) toward the open right side (+x), and polar degrees down from straight above. These are the
+// angles OrbitControls limits, so a shot is easy to keep inside the room's view.
+export type Shot = { position: Vector3; target: Vector3 };
+export const shot = ([x, y, z]: [number, number, number], distance: number, azimuth: number, polar: number): Shot => {
+  const a = MathUtils.degToRad(azimuth);
+  const p = MathUtils.degToRad(polar);
+  const target = new Vector3(x, y, z);
+  const position = new Vector3(Math.sin(p) * Math.sin(a), Math.cos(p), Math.sin(p) * Math.cos(a)).multiplyScalar(distance).add(target);
+  return { position, target };
+};
+
 // A surface before it has a texture: its placeholder colour, fairly rough, not metal.
 export const untextured = (slot: Slot) => ({ color: PLACEHOLDER[slot], roughness: 0.8, metalness: 0 });
 
@@ -380,8 +392,9 @@ export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
   };
 
   // Lamp lights go at the centre of each shade, at lampPower. Path lights sit low, so outdoors they are dimmer.
-  // bounds is the room's floor box (the Garden's lawn). Call finish() after the last place().
-  const finish = (extent: number, view: BuiltRoom['view'], bounds: Bounds, outdoor = false, lampPower = outdoor ? 3 : 8): BuiltRoom => ({
+  // bounds is the room's floor box (the Garden's lawn). shots are the cinematic camera's, 4 to 6, one from above.
+  // Call finish() after the last place().
+  const finish = (extent: number, view: BuiltRoom['view'], bounds: Bounds, shots: Shot[], outdoor = false, lampPower = outdoor ? 3 : 8): BuiltRoom => ({
     key,
     group,
     materials,
@@ -403,6 +416,7 @@ export function roomKit(key: RoomKey, ktx2: KTX2Loader) {
     types: [...types.values()],
     bounds,
     ground,
+    shots,
   });
 
   return { add, fixedGround, piece, place, finish };
