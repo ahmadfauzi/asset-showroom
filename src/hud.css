@@ -733,7 +733,7 @@ button svg {
   font-size: 11.5px;
   line-height: 1.25;
   color: var(--ink-2);
-  box-shadow: inset 0 0 0 1px rgb(255 250 240 / 0.12);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
   transition:
     background-color var(--fast) var(--ease),
     color var(--fast) var(--ease);
@@ -742,6 +742,11 @@ button svg {
 #furniture-swatches .reset:hover {
   background: var(--hover);
   color: var(--ink);
+}
+
+/* It acts at once and stays as it was, so a press shows as a brief lifted fill. */
+#furniture-swatches .reset:active {
+  background: var(--on);
 }
 
 .swatch .blank {
@@ -1122,8 +1127,9 @@ button svg {
     padding: 6px;
   }
 
+  /* Under the mood chip (32 px tall, below), with 8 px between, so a toast never covers it. */
   #toast {
-    top: calc(24px + 2 * var(--bar));
+    top: calc(24px + 2 * var(--bar) + 40px);
   }
 
   /* The meter shrinks to the winning mood and its percentage, a small chip under the rooms on the right. The other
@@ -1133,8 +1139,16 @@ button svg {
     top: calc(24px + 2 * var(--bar));
     right: 8px;
     width: auto;
-    padding: 6px 12px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
     border-radius: 999px;
+  }
+
+  /* Until the first reading no tile is the winner, so the chip would show as an empty pill. */
+  #mood:not(:has(.tile[aria-current='true'])) {
+    display: none;
   }
 
   #mood .tiles {
