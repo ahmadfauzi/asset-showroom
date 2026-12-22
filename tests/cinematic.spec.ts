@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// App tests for cinematic mode (PRD 17.7), against the fixture set. Until the button and the C key exist, the tests
-// start and stop it through the fixture hook.
+// App tests for cinematic mode (PRD 17.7), against the fixture set. The runner's tests start and stop it through the
+// fixture hook. The tests at the end go through the toolbar button, the C key and the inputs that stop it.
 
 const open = async (page: Page, hash = '') => {
   const errors: string[] = [];
@@ -194,7 +194,8 @@ test('switching rooms stops it', async ({ page }) => {
   await start(page);
   await page.waitForTimeout(1500);
   expect(await clock(page)).not.toBe(time);
-  await room(page, 'Bedroom').click();
+  // The HUD is hidden while it runs and any press stops it, so the switch comes from the button's click alone.
+  await room(page, 'Bedroom').evaluate((button: HTMLButtonElement) => button.click());
   await expect.poll(() => hash(page)).toContain('room=bedroom');
   expect((await state(page)).running).toBe(false);
   // The Living room kept the time it had before cinematic mode.
@@ -202,4 +203,220 @@ test('switching rooms stops it', async ({ page }) => {
   await expect.poll(() => hash(page)).toContain('room=living');
   expect(await clock(page)).toBe(time);
   expect(errors).toEqual([]);
+});
+
+// The toolbar button, the C key, the toast and stopping (PRD 17.7, Task 11).
+const button = (page: Page) => page.locator('#toolbar [data-action="cinematic"]');
+const toast = (page: Page) => page.locator('#toast');
+const running = (page: Page) => expect.poll(async () => (await state(page)).running);
+const STOP = 'Press any key to stop.';
+const pieceTurn = (page: Page, id: string) =>
+  page.evaluate((id) => (window as any).showroom.present().find((p: { id: string }) => p.id === id)?.turn as number | undefined, id);
+const centre = (page: Page) => ({ x: page.viewportSize()!.width / 2, y: page.viewportSize()!.height / 2 });
+
+test('C and the button start and stop it, and the HUD hides', async ({ page }) => {
+  const errors = await open(page);
+  const link = await hash(page);
+  await page.keyboard.press('c');
+  await running(page).toBe(true);
+  await expect(page.locator('#tray')).toBeHidden();
+  await expect(page.locator('#toolbar')).toBeHidden();
+  await expect(page.locator('#side')).toBeHidden();
+  await expect(toast(page)).toHaveText(STOP);
+  await expect(toast(page)).toHaveClass(/show/);
+  // The toast stays while it runs, past the 4 s other toasts last.
+  await page.waitForTimeout(5000);
+  await expect(toast(page)).toHaveClass(/show/);
+  await page.keyboard.press('c');
+  await running(page).toBe(false);
+  await expect(page.locator('#tray')).toBeVisible();
+  await expect(toast(page)).not.toHaveClass(/show/);
+
+  await button(page).click();
+  await running(page).toBe(true);
+  await expect(page.locator('#tray')).toBeHidden();
+  await page.keyboard.press('C');
+  await running(page).toBe(false);
+  await expect(page.locator('#toolbar')).toBeVisible();
+  expect(await hash(page)).toBe(link);
+
+  // An interface hidden with / before it starts stays hidden after it stops.
+  await page.keyboard.press('/');
+  await expect(page.locator('#tray')).toBeHidden();
+  await page.keyboard.press('c');
+  await running(page).toBe(true);
+  await page.keyboard.press('c');
+  await running(page).toBe(false);
+  await expect(page.locator('#tray')).toBeHidden();
+  await page.keyboard.press('/');
+  await expect(page.locator('#tray')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('any key stops it and does nothing else', async ({ page }) => {
+  const errors = await open(page, '#v=2&room=living');
+  // One undo step, so Ctrl+Z would have something to undo.
+  await page.locator('#daylight .presets button', { hasText: 'Morning' }).click();
+  await expect.poll(() => clock(page)).toBe('08:00');
+  await page.locator('#slot-list .slot.piece', { hasText: 'Pouf' }).click();
+  await expect(page.locator('#model-bar')).toBeVisible();
+  const turn = await pieceTurn(page, 'pouf');
+  const link = await hash(page);
+  const steps = await page.evaluate(() => (window as any).showroom.steps());
+
+  for (const key of ['q', 'e', 'Delete', 'Backspace', 'ArrowUp', 'Control+z', 'r', ']', '/', '?']) {
+    await page.keyboard.press('c');
+    await running(page).toBe(true);
+    const during = await camera(page);
+    await page.keyboard.press(key);
+    await running(page).toBe(false);
+    // Give a key that did act time to show.
+    await page.waitForTimeout(300);
+    expect(await pieceTurn(page, 'pouf'), key).toBe(turn);
+    expect(await hash(page), key).toBe(link);
+    expect(await page.evaluate(() => (window as any).showroom.steps()), key).toBe(steps);
+    expect(await clock(page), key).toBe('08:00');
+    await expect(page.locator('#help'), key).toBeHidden();
+    await expect(page.locator('#tray'), key).toBeVisible();
+    expect((await camera(page)).position, key).not.toEqual(during.position);
+  }
+  // The pouf is still selected and its keys work again.
+  await page.keyboard.press('e');
+  await expect.poll(() => pieceTurn(page, 'pouf')).not.toBe(turn);
+  expect(errors).toEqual([]);
+});
+
+test('a click, a drag and a touch stop it', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  const errors = await open(page);
+  const before = await camera(page);
+  const link = await hash(page);
+  const { x, y } = centre(page);
+
+  // A click on the room stops it and selects nothing.
+  await page.keyboard.press('c');
+  await running(page).toBe(true);
+  await page.mouse.click(x, y);
+  await running(page).toBe(false);
+  await expect(page.locator('#chip')).toContainText('Select a surface');
+  closeTo((await camera(page)).position, before.position);
+
+  // A drag stops it and doesn't turn the room.
+  await page.keyboard.press('c');
+  await running(page).toBe(true);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 200, y + 100, { steps: 5 });
+  await page.mouse.up();
+  await running(page).toBe(false);
+  await page.waitForTimeout(500);
+  closeTo((await camera(page)).position, before.position);
+
+  // A touch stops it.
+  await page.keyboard.press('c');
+  await running(page).toBe(true);
+  await page.touchscreen.tap(x, y);
+  await running(page).toBe(false);
+  await expect(page.locator('#chip')).toContainText('Select a surface');
+  closeTo((await camera(page)).position, before.position);
+  expect(await hash(page)).toBe(link);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('C does nothing while focus is in a size field or on the time slider', async ({ page }) => {
+  test.slow();
+  const errors = await open(page);
+  await page.locator('#upload-input').setInputFiles('tests/fixtures/uploads/texture-metal.zip');
+  await page.locator('.slot:not(.piece)', { hasText: 'Floor' }).click();
+  await page.locator('#tabs button', { hasText: 'Uploads' }).click();
+  await expect(page.locator('.upload-swatch .swatch')).toBeEnabled({ timeout: 150_000 });
+  await page.locator('.upload-swatch .swatch').click();
+  await expect.poll(() => hash(page)).toMatch(/floor=u-/);
+  const width = page.getByLabel('Width (cm)');
+  await width.click();
+  await width.press('c');
+  await width.press('C');
+  await page.waitForTimeout(500);
+  expect((await state(page)).running).toBe(false);
+  expect(await page.evaluate(() => (window as any).showroom.cinematicLoaded())).toBe(false);
+  await expect(page.locator('#tray')).toBeVisible();
+
+  const slider = page.locator('.time input');
+  await slider.focus();
+  await slider.press('c');
+  await page.waitForTimeout(500);
+  expect((await state(page)).running).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('Copy link, Save picture, Undo and Redo do nothing while it runs', async ({ page }) => {
+  const errors = await open(page);
+  await page.locator('#daylight .presets button', { hasText: 'Morning' }).click();
+  await expect.poll(() => clock(page)).toBe('08:00');
+  const link = await hash(page);
+  const steps = await page.evaluate(() => (window as any).showroom.steps());
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.keyboard.press('c');
+  await running(page).toBe(true);
+  // The buttons are hidden and any press stops it, so this clicks them without a press, as a script could.
+  for (const action of ['copy', 'save', 'undo', 'redo']) {
+    await page.locator(`#toolbar [data-action="${action}"]`).evaluate((b: HTMLButtonElement) => b.click());
+  }
+  await page.waitForTimeout(1000);
+  expect(downloads).toBe(0);
+  await expect(toast(page)).toHaveText(STOP);
+  expect((await state(page)).running).toBe(true);
+  expect(await page.evaluate(() => (window as any).showroom.steps())).toBe(steps);
+  await stop(page);
+  expect(await hash(page)).toBe(link);
+  expect(await clock(page)).toBe('08:00');
+  expect(errors).toEqual([]);
+});
+
+test('the toolbar button has an accessible name and a pressed state', async ({ page }) => {
+  const errors = await open(page);
+  const named = page.getByRole('button', { name: 'Cinematic camera' });
+  await expect(named).toBeVisible();
+  await expect(named).toHaveAttribute('aria-pressed', 'false');
+  await expect(named).toHaveAttribute('title', 'Cinematic camera (C)');
+  await expect(named).toHaveAttribute('aria-keyshortcuts', 'C');
+  // From the keyboard: Tab to it and press Enter.
+  await named.focus();
+  await page.keyboard.press('Enter');
+  await running(page).toBe(true);
+  await expect(button(page)).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Shift');
+  await running(page).toBe(false);
+  await expect(button(page)).toHaveAttribute('aria-pressed', 'false');
+  expect(errors).toEqual([]);
+});
+
+test('at 375 px the toolbar still fits with the cinematic button', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const errors = await open(page);
+  // Upload's longest label, while an upload runs.
+  await page.locator('#toolbar [data-action="upload"]').evaluate((b) => (b.textContent = 'Uploading…'));
+  const fits = await page.locator('#toolbar').evaluate((bar) => {
+    const box = bar.getBoundingClientRect();
+    return (
+      bar.scrollWidth <= bar.clientWidth &&
+      [...bar.querySelectorAll('button')].every((b) => {
+        const r = b.getBoundingClientRect();
+        return r.left >= box.left && r.right <= box.right;
+      })
+    );
+  });
+  expect(fits).toBe(true);
+  await expect(button(page)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('the help lists C', async ({ page }) => {
+  await open(page);
+  await page.locator('#toolbar [data-action="help"]').click();
+  await expect(page.locator('#help h3', { hasText: 'Cinematic camera' })).toBeVisible();
+  await expect(page.locator('#help tr', { has: page.locator('kbd', { hasText: /^C$/ }) })).toContainText('cinematic camera');
 });

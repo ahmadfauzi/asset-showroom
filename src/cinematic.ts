@@ -4,7 +4,8 @@ import type { createDaylight } from './daylight';
 import type { BuiltRoom } from './rooms/index';
 
 // Cinematic mode (PRD 17.7). It cuts between the room's shots and cycles the time, and writes nothing to the link or
-// undo: it keeps its own copy of what it changes and puts it back when it stops. Only import() loads this file.
+// undo: it keeps its own copy of what it changes and puts it back when it stops. Any click, drag, touch or key stops
+// it, and that input does nothing else. Only import() loads this file.
 
 // How long each shot lasts, and how long the time takes to go from 06:00 to 22:00 (or the HDRI to turn once round).
 export const SHOT_SECONDS = 8;
@@ -56,10 +57,14 @@ type Options = {
   controls: OrbitControls;
   daylight: Daylight;
   getRoom: () => BuiltRoom;
+  onStart: () => void;
   onStop: () => void;
 };
 
-export function createCinematic({ camera, controls, daylight, getRoom, onStop }: Options) {
+// The inputs that stop it. They are caught on the window in the capture phase, before any other handler sees them.
+const STOPPERS = ['pointerdown', 'touchstart', 'keydown'] as const;
+
+export function createCinematic({ camera, controls, daylight, getRoom, onStart, onStop }: Options) {
   let running = false;
   let frame = 0;
   let startedAt = 0;
@@ -83,6 +88,43 @@ export function createCinematic({ camera, controls, daylight, getRoom, onStop }:
     controls.enableDamping = damping;
   };
 
+  // The input that stops it does nothing else: no other handler sees it and the browser doesn't act on it. A key held
+  // from before it started repeats without stopping it, and the repeats do nothing either.
+  const halt = (event: Event) => {
+    swallow(event);
+    if (event instanceof KeyboardEvent) {
+      if (event.repeat) return;
+      hold(event.code);
+    }
+    stop();
+  };
+  const swallow = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  // Keys pressed while the key that stopped it is still down, such as the Z of Ctrl+Z or the ? after Shift, do
+  // nothing either. They act again once that key comes up, or the window loses focus.
+  let holding = '';
+  const hold = (code: string) => {
+    holding = code;
+    window.addEventListener('keydown', swallow, true);
+    window.addEventListener('keyup', release, true);
+    window.addEventListener('blur', letGo);
+  };
+  const release = (event: KeyboardEvent) => event.code === holding && letGo();
+  const letGo = () => {
+    holding = '';
+    window.removeEventListener('keydown', swallow, true);
+    window.removeEventListener('keyup', release, true);
+    window.removeEventListener('blur', letGo);
+  };
+  const listen = (on: boolean) => {
+    for (const type of STOPPERS) {
+      if (on) window.addEventListener(type, halt, { capture: true, passive: false });
+      else window.removeEventListener(type, halt, { capture: true });
+    }
+  };
+
   const tick = (now: number) => {
     if (!running) return;
     // A room switch stops it (main.ts stops it first, so the room's time is saved as it was).
@@ -101,6 +143,7 @@ export function createCinematic({ camera, controls, daylight, getRoom, onStop }:
 
   function start() {
     if (running) return;
+    letGo();
     room = getRoom();
     if (!room.shots.length) return;
     saved = {
@@ -118,12 +161,15 @@ export function createCinematic({ camera, controls, daylight, getRoom, onStop }:
     shot = 0;
     show(0, 0);
     frame = requestAnimationFrame(tick);
+    listen(true);
+    onStart();
   }
 
   function stop() {
     if (!running || !saved) return;
     running = false;
     cancelAnimationFrame(frame);
+    listen(false);
     shot = -1;
     camera.position.copy(saved.position);
     controls.target.copy(saved.target);
