@@ -1,6 +1,6 @@
 # Asset Showroom PRD
 
-As of 9 Oct 2026, v2 section added 17 Nov 2026, v3 section added 18 Nov 2026, v4 section added 25 Nov 2026 · Ahmad Fauzi · Status: v3 built, v4 planned
+As of 9 Oct 2026, v2 section added 17 Nov 2026, v3 section added 18 Nov 2026, v4 section added 25 Nov 2026 · Ahmad Fauzi · Status: v4 built on 20 Dec 2026. Its browser tests, first-visit timing, frame rate and device checks are still open (17.9, 17.13)
 
 Reference: *Set the Mood (sael.net/interior) Replication Knowledge Base*, 7 Oct 2026. "The reference" below means that site.
 
@@ -479,6 +479,7 @@ New surface keys and what they accept. The keys from section 6.2 keep their mean
 - Switching rooms is not in undo history. Each room has its own undo history, covering its textures, time and snow (builder's call).
 - The share link holds the room you're in and its textures only.
 - Switching takes 600 ms or less. With `prefers-reduced-motion`, it is instant.
+- The first visit to each room has not been timed yet (20 Dec 2026). It needs a browser that draws WebGL2, which the cloud machine that built v4 does not have (17.13).
 
 ### 15.7 Share link
 
@@ -541,7 +542,16 @@ The script uses `@gltf-transform/cli` to compress meshes (meshopt) and turn text
 | Bathroom | 8,495,084 bytes (8.5 MB) |
 | Garden | 9,917,399 bytes (9.9 MB), 12,117,399 bytes (12.1 MB) with one 2.2 MB ground texture |
 
-- In a real browser (Chromium, a `VITE_ASSET_SET=free` build and `vite preview`), the Bathroom downloaded 7,665,661 bytes. That is 829,423 less than the sum, because the server compresses JavaScript, CSS and the transcoder, and the page loads one font file instead of seven.
+Measured again for v4 on 20 Dec 2026, on commit 7a4175b, the same way, with 8 textures and 8 thumbnails in the free set:
+
+| Room | First load |
+| --- | --- |
+| Living room | 8,256,985 bytes (8.3 MB) |
+| Bedroom | 7,627,665 bytes (7.6 MB) |
+| Bathroom | 8,837,626 bytes (8.8 MB) |
+| Garden | 9,289,297 bytes (9.3 MB), 11,489,297 bytes (11.5 MB) with one 2.2 MB ground texture |
+
+- In v3, in a real browser (Chromium, a `VITE_ASSET_SET=free` build and `vite preview`), the Bathroom downloaded 7,665,661 bytes. That is 829,423 less than the sum, because the server compresses JavaScript, CSS and the transcoder, and the page loads one font file instead of seven.
 - A texture picked before it has loaded starts its own download at once, so it does not wait for the background load. Its swatch shows a progress ring until it applies.
 - The 60 and 30 fps targets in section 10 apply to every room. GTAO still turns off first if a device falls under 30 fps.
 
@@ -979,6 +989,12 @@ Undo compares link strings (`src/history.ts`), so every undo step must be in the
 - Measured on 20 Dec 2026: the two rock models were 1,181,620 bytes together in v3 (`rock_07` 604,572, `rock_09` 577,048). That figure is their whole size, not their textures, as this section said before. Their KTX2 textures were 981,414 bytes. Without them the models are 210,976 bytes (`rock_07` 124,676, `rock_09` 86,300), a saving of 970,644 bytes. The decoded geometry, UVs and vertex colours are the same as in v3.
 - The 60 and 30 fps targets apply with 10 added pieces and 10 placed models. GTAO still turns off first under 30 fps.
 
+**Measured for v4 on 20 Dec 2026, on commit 7a4175b.**
+
+- Start-up JavaScript: 937,442 bytes (`VITE_ASSET_SET=fixture npx vite build`, the entry script and the 5 chunks `index.html` preloads). That is 21,321 bytes over v3 and 9,399 bytes under the limit. `src/furniture/edit.ts`, `tab.ts` and `thumbs.ts`, `src/uploads/mood.ts` and `src/cinematic.ts` are each loaded with `import()` and are not in start-up.
+- First load (15.12): every room is under 15 MB. The largest is the Garden at 9,289,297 bytes. The free set's 8 thumbnails are 34,142 bytes, 16,572 more than with 5. The Garden is 628,102 bytes smaller than in v3, because the rock models lost their textures. The built assets grew by 325,970 bytes, which includes the lazy chunks.
+- Not measured yet: the first visit to each room against 600 ms (15.6), and the frame rate with 10 added pieces and 10 orchids (16.15). Both need a browser that draws WebGL2, and the frame rate needs the Windows laptop.
+
 ### 17.10 Manifest changes
 
 - Each texture gets `mood: { l, w, s }` (17.6).
@@ -1052,4 +1068,5 @@ Manual: the open device checks from v3 (16.15) and the v4 checks, on the same de
 | Free grass and snow textures, so the free set has a `garden/ground` default (15.15) | Ahmad |
 | The free set has one fabric, so recipes can't change upholstery. Add one or two more free fabrics? | Ahmad |
 | The device checks still open from v3 (16.15): 10 orchids on the Windows laptop, Edge, Firefox, Safari and one phone. Do them together with the v4 checks in 17.11 | Ahmad |
-| First visit to each room against the 600 ms switch target (15.6). Not timed yet. Measured in Task 14. If a room is over, Claude brings it to Ahmad before fixing anything | Ahmad |
+| First visit to each room against the 600 ms switch target (15.6). Not timed yet. Measured in Task 14. If a room is over, Claude brings it to Ahmad before fixing anything. Still not timed (20 Dec 2026): the cloud machine that built Task 14 has no browser that draws WebGL2, so it needs Ahmad's machine | Ahmad |
+| Does the full test suite pass for v4? Ahmad ran the furniture tests on 15 Dec 2026. The browser tests added in Tasks 8 to 13 (`tests/looks.spec.ts`, `tests/cinematic.spec.ts` and the new tests in `tests/showroom.spec.ts`) have never run, and the four room screenshots have not been updated for the meter, the Looks row, the Furniture tab and the Cinematic button. Not run yet (20 Dec 2026): needs `npm test` on Ahmad's Windows machine | Ahmad |
