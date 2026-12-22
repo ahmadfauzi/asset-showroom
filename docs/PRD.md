@@ -975,7 +975,8 @@ Undo compares link strings (`src/history.ts`), so every undo step must be in the
 - On first use, with `import()`: furniture editing (dragging, the bar, keys), the Furniture tab, and cinematic mode. The editing code is also fetched when the browser is idle after the first frame, so the first press on a piece doesn't wait. That fetch is not part of start-up.
 - The 3 new free textures add 3 thumbnails to every room's first load (15.12). Their maps load in the background. The first-load table in 15.12 is measured again in Task 14.
 - Recipe textures are not in first load. Applying a recipe downloads what it needs, with the progress rings from 15.12.
-- Rocks: the two rock models carry 1,181,620 bytes of textures that never show, because the Rocks surface replaces their material (15.9). v4 removes them at build time.
+- Rocks: the two rock models carry textures that never show, because the Rocks surface replaces their material (15.9). v4 removes them at build time (`MODEL_OPTIONS` in `scripts/build-models.mjs`), which also means building the rocks needs no `toktx`.
+- Measured on 20 Dec 2026: the two rock models were 1,181,620 bytes together in v3 (`rock_07` 604,572, `rock_09` 577,048). That figure is their whole size, not their textures, as this section said before. Their KTX2 textures were 981,414 bytes. Without them the models are 210,976 bytes (`rock_07` 124,676, `rock_09` 86,300), a saving of 970,644 bytes. The decoded geometry, UVs and vertex colours are the same as in v3.
 - The 60 and 30 fps targets apply with 10 added pieces and 10 placed models. GTAO still turns off first under 30 fps.
 
 ### 17.10 Manifest changes
@@ -1030,7 +1031,7 @@ Build:
 
 - The set check for recipes and mood values (7.3).
 - Start-up JavaScript is within 17.9, and `src/furniture/` and `src/cinematic.ts` are not in the entry chunk.
-- The rock models are smaller by the 1,181,620 bytes of textures.
+- The rock models carry no textures and are smaller than in v3 (17.9).
 
 Manual: the open device checks from v3 (16.15) and the v4 checks, on the same devices, in one round: frame rate with 10 added pieces and 10 orchids on the Windows laptop, Edge, Firefox and Safari, and one phone.
 

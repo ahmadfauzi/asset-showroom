@@ -101,6 +101,30 @@ test('build: recipes are valid in every set', async () => {
   }
 });
 
+// The rock model sizes in v3, from `git show 0806b90:models-built/<id>.glb`. Their textures never show, because
+// the Rocks surface replaces their material (PRD 15.9), so v4 builds them without textures (17.9).
+const ROCK_BYTES_V3: Record<string, number> = { rock_07: 604572, rock_09: 577048 };
+
+// The JSON chunk of a .glb: a 12-byte header, then the chunk's length, its type and the JSON.
+const glbJson = (file: string) => {
+  const bytes = readFileSync(file);
+  return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString('utf8'));
+};
+
+test('build: the rock models carry no textures', () => {
+  for (const [id, v3Bytes] of Object.entries(ROCK_BYTES_V3)) {
+    const file = join(root, 'models-built', `${id}.glb`);
+    const json = glbJson(file);
+    expect(json.images ?? [], id).toEqual([]);
+    expect(json.textures ?? [], id).toEqual([]);
+    expect(readFileSync(file).length, id).toBeLessThan(v3Bytes);
+    // The meshes keep their geometry and UVs.
+    for (const mesh of json.meshes) {
+      for (const primitive of mesh.primitives) expect(Object.keys(primitive.attributes), id).toEqual(expect.arrayContaining(['POSITION', 'NORMAL', 'TEXCOORD_0']));
+    }
+  }
+});
+
 test('the texture script stops on a bad recipe, naming the room, recipe and surface', () => {
   const dir = mkdtempSync(join(tmpdir(), 'recipe-check-'));
   try {
