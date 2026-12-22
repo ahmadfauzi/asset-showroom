@@ -858,3 +858,11 @@ test.describe('placed models on pieces', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('the help explains furniture', async ({ page }) => {
+  await open(page);
+  await page.locator('#toolbar [data-action="help"]').click();
+  const help = page.locator('#help');
+  await expect(help.locator('h3', { hasText: 'Arrange the furniture' })).toBeVisible();
+  for (const does of ['Move', 'Turn', 'Remove']) await expect(help.getByText(`${does} the selected furniture or model`, { exact: true })).toBeVisible();
+});
